@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.21"
+sh_v="4.5.22"
 
 
 gl_hui='\e[37m'
@@ -14534,6 +14534,13 @@ linux_info() {
 	local hostname=$(uname -n)
 
 	local kernel_version=$(uname -r)
+	local virt_type
+	virt_type=$(systemd-detect-virt 2>/dev/null) || true
+	if [ "$virt_type" = "none" ]; then
+		virt_type="物理机"
+	elif [ -z "$virt_type" ]; then
+		virt_type=$(LC_ALL=C lscpu 2>/dev/null | awk -F': +' '/^Hypervisor vendor:/ {print $2; exit}')
+	fi
 
 	local congestion_algorithm=$(sysctl -n net.ipv4.tcp_congestion_control)
 	local queue_algorithm=$(sysctl -n net.core.default_qdisc)
@@ -14560,6 +14567,7 @@ linux_info() {
 	echo -e "${gl_kjlan}主机名:         ${gl_bai}$hostname"
 	echo -e "${gl_kjlan}系统版本:       ${gl_bai}$os_info"
 	echo -e "${gl_kjlan}Linux版本:      ${gl_bai}$kernel_version"
+	echo -e "${gl_kjlan}主机虚拟化类型: ${gl_bai}${virt_type:-未知}"
 	echo -e "${gl_kjlan}-------------"
 	echo -e "${gl_kjlan}CPU架构:        ${gl_bai}$cpu_arch"
 	echo -e "${gl_kjlan}CPU型号:        ${gl_bai}$cpu_info"
