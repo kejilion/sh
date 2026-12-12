@@ -13092,6 +13092,9 @@ net.ipv4.tcp_slow_start_after_idle = 0"
 
 	# ── 写入配置文件（持久化） ──
 	echo -e "${gl_lv}写入优化配置...${gl_bai}"
+	if grep -Eq '^net[.]core[.][rw]mem_default[[:space:]]*=' "$CONF" 2>/dev/null; then
+		echo -e "${gl_huang}이전 소켓 버퍼 설정이 감지되었습니다. 최적화 후 재부팅하여 시스템 기본값을 복원하세요.${gl_bai}"
+	fi
 	cat > "$CONF" << SYSCTL
 # kejilion 内核调优配置
 # 模式: $mode_name | 场景: $scene
@@ -13104,8 +13107,6 @@ net.ipv4.tcp_congestion_control = $CC
 # ── TCP 缓冲区 ──
 net.core.rmem_max = $RMEM_MAX
 net.core.wmem_max = $WMEM_MAX
-net.core.rmem_default = $(echo "$TCP_RMEM" | awk '{print $2}')
-net.core.wmem_default = $(echo "$TCP_WMEM" | awk '{print $2}')
 net.ipv4.tcp_rmem = $TCP_RMEM
 net.ipv4.tcp_wmem = $TCP_WMEM
 

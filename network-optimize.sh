@@ -346,6 +346,9 @@ net.ipv4.tcp_notsent_lowat = 16384"
     # ── 生成优化配置 ──
     title "写入优化配置"
 
+    if grep -Eq '^net[.]core[.][rw]mem_default[[:space:]]*=' "$CONF" 2>/dev/null; then
+        warn "检测到旧版套接字缓冲区设置，请在优化完成后重启系统以恢复系统默认值。"
+    fi
     cat > "$CONF" << SYSCTL
 # ============================================================================
 # 自动网络优化配置
@@ -362,8 +365,6 @@ net.ipv4.tcp_congestion_control = $TARGET_CC
 # ── TCP 缓冲区 ──
 net.core.rmem_max = $TCP_RMEM_MAX
 net.core.wmem_max = $TCP_WMEM_MAX
-net.core.rmem_default = $(echo "$TCP_RMEM" | awk '{print $2}')
-net.core.wmem_default = $(echo "$TCP_WMEM" | awk '{print $2}')
 net.ipv4.tcp_rmem = $TCP_RMEM
 net.ipv4.tcp_wmem = $TCP_WMEM
 net.ipv4.udp_rmem_min = 8192

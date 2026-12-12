@@ -13101,6 +13101,9 @@ net.ipv4.tcp_slow_start_after_idle = 0"
 
 	# ── 写入配置文件（持久化） ──
 	echo -e "${gl_lv}写入优化配置...${gl_bai}"
+	if grep -Eq '^net[.]core[.][rw]mem_default[[:space:]]*=' "$CONF" 2>/dev/null; then
+		echo -e "${gl_huang}检测到旧版套接字缓冲区设置，请在优化完成后重启系统以恢复系统默认值。${gl_bai}"
+	fi
 	cat > "$CONF" << SYSCTL
 # kejilion 内核调优配置
 # 模式: $mode_name | 场景: $scene
@@ -13113,8 +13116,6 @@ net.ipv4.tcp_congestion_control = $CC
 # ── TCP 缓冲区 ──
 net.core.rmem_max = $RMEM_MAX
 net.core.wmem_max = $WMEM_MAX
-net.core.rmem_default = $(echo "$TCP_RMEM" | awk '{print $2}')
-net.core.wmem_default = $(echo "$TCP_WMEM" | awk '{print $2}')
 net.ipv4.tcp_rmem = $TCP_RMEM
 net.ipv4.tcp_wmem = $TCP_WMEM
 
