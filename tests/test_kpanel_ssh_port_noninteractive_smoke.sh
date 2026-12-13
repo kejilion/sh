@@ -52,4 +52,63 @@ for script_path in "${script_paths[@]}"; do
 	unset KJ_SSH_PORT_NONINTERACTIVE
 done
 
+# 在临时目录模拟服务和防火墙，避免接触宿主机 SSH。
+sandbox=$(mktemp -d)
+trap 'rm -rf -- "$sandbox"' EXIT
+export sandbox PATH="$sandbox:$PATH"
+cat >"$sandbox/systemctl" <<'EOF'
+#!/bin/bash
+case "$1" in
+	is-active) [[ "$*" == 'is-active --quiet ssh.socket' && "$mode_test" == socket ]] ;;
+	cat) [[ "$mode_test" == ssh ]] ;;
+	*) echo "$*" >>"$sandbox/actions" ;;
+esac
+EOF
+chmod +x "$sandbox/systemctl"
+cd "$sandbox"
+eval "$(sed -n '/^ssh_port_listening() {/,/^kpanel_ssh_port_noninteractive() {/p' "$script_path" |
+	sed -e '$d' -e 's|/etc/ssh/sshd_config|./sshd_config|g' -e 's|/run/sshd|./run/sshd|g')"
+sshd() { grep -q '^Port ' sshd_config; }
+open_port() { echo "open $1" >> actions; }
+sleep() { :; }
+ss() {
+	[[ "$*" == '-H -ltnp sport = :22222' ]] || return 1
+	if [[ -n "$occupied" ]]; then
+		echo 'users:(("other",pid=1,fd=3))'
+	elif [[ "$ready" == yes ]] && grep -q '^restart ' actions; then
+		echo 'users:(("sshd",pid=2,fd=3),("systemd",pid=1,fd=4))'
+	fi
+}
+
+printf 'Port 22\nPasswordAuthentication no\n' >original
+occupied=''
+ready=yes
+for mode_test in socket ssh sshd; do
+	export mode_test
+	cp original sshd_config
+	: >actions
+	new_ssh_port 22222
+	grep -qx 'Port 22222' sshd_config
+	grep -qx 'PasswordAuthentication no' sshd_config
+	if [[ "$mode_test" == socket ]]; then
+		expected=$'daemon-reload\nrestart ssh.socket ssh.service'
+	else
+		expected="restart $mode_test.service"
+	fi
+	[[ "$(cat actions)" == "open 22222"$'\n'"$expected" ]]
+done
+
+export mode_test=socket
+ready=no
+cp original sshd_config
+: >actions
+if new_ssh_port 22222; then exit 1; fi
+cmp original sshd_config
+[[ $(grep -c '^restart ssh.socket ssh.service$' actions) == 2 ]]
+occupied=yes
+: >actions
+if new_ssh_port 22222; then exit 1; fi
+cmp original sshd_config
+[[ ! -s actions ]]
+
 printf '%s\n' "kpanel_ssh_port_noninteractive_smoke=pass"

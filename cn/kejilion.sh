@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.23"
+sh_v="4.5.24"
 
 
 gl_hui='\e[37m'
@@ -11477,25 +11477,71 @@ correct_ssh_config() {
 }
 
 
+ssh_port_listening() {
+	ss -H -ltnp "sport = :$1" 2>/dev/null | grep -F '"sshd"' >/dev/null
+}
+
+check_ssh_port_config() {
+	# socket 首次激活 ssh.service 前，systemd 可能还没创建运行目录。
+	if [ ! -d /run/sshd ] && command systemctl is-active --quiet ssh.socket 2>/dev/null; then
+		mkdir -p -m 0755 /run/sshd || return 1
+	fi
+	sshd -t
+}
+
+restart_ssh_port() {
+	if [ "$1" = socket ]; then
+		# 重新运行 Ubuntu 的 SSH socket 生成器，并让 sshd 接收新的监听描述符。
+		command systemctl daemon-reload &&
+			command systemctl restart ssh.socket ssh.service
+	elif command -v apk >/dev/null 2>&1; then
+		service sshd restart
+	elif command systemctl cat ssh.service >/dev/null 2>&1; then
+		command systemctl restart ssh.service
+	else
+		command systemctl restart sshd.service
+	fi
+}
+
 new_ssh_port() {
+	local new_port="$1" config=/etc/ssh/sshd_config mode=service attempt
+	[[ "$new_port" =~ ^[0-9]{1,5}$ ]] && [ "$new_port" -ge 1 ] && [ "$new_port" -le 65535 ] || return 1
+	new_port=$((10#$new_port))
+	command -v ss >/dev/null 2>&1 || { echo "检查 SSH 监听需要 ss（iproute2）。"; return 1; }
+	[ -f "$config" ] && [ ! -L "$config" ] || return 1
+	local listeners
+	listeners=$(ss -H -ltnp "sport = :$new_port") || return 1
+	if [ -n "$listeners" ] && ! grep -F '"sshd"' <<<"$listeners" >/dev/null; then
+		echo "错误: TCP 端口 $new_port 已被占用，未修改 SSH 配置。"
+		return 1
+	fi
+	check_ssh_port_config || return 1
+	if command systemctl is-active --quiet ssh.socket 2>/dev/null; then
+		mode=socket
+	fi
 
-  local new_port=$1
+	cp -p "$config" "$config.bak" || return 1
+	if ! sed -i -e "1i Port $new_port" -e '/^[[:space:]]*[Pp][Oo][Rr][Tt][[:space:]=]/d' "$config" ||
+		! grep -Fxq "Port $new_port" "$config" ||
+		! sshd -t || ! open_port "$new_port"; then
+		cp -p "$config.bak" "$config" || echo "错误: SSH 配置恢复失败，请检查 $config.bak"
+		return 1
+	fi
 
-  cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
-
-  sed -i '/^\s*#\?\s*Port\s\+/d' /etc/ssh/sshd_config
-  sed -i "1i Port $new_port" /etc/ssh/sshd_config
-
-  correct_ssh_config
-
-  restart_ssh || return 1
-  open_port "$new_port" || return 1
-  remove iptables-persistent ufw firewalld iptables-services > /dev/null 2>&1
-
-  echo "SSH 端口已修改为: $new_port"
-
-  sleep 1
-
+	if restart_ssh_port "$mode"; then
+		for attempt in {1..10}; do
+			if ssh_port_listening "$new_port"; then
+				echo "SSH 端口已修改为: $new_port"
+				echo "请保留当前连接，确认安全组和防火墙放行后，用新会话测试登录。"
+				return 0
+			fi
+			sleep 0.2
+		done
+	fi
+	echo "错误: SSH 新端口未进入监听状态，正在恢复原配置。"
+	cp -p "$config.bak" "$config" && restart_ssh_port "$mode" ||
+		echo "错误: SSH 恢复失败，请保持当前会话并检查 $config.bak 和服务状态。"
+	return 1
 }
 
 
@@ -11523,17 +11569,15 @@ kpanel_ssh_port_noninteractive() {
 		echo "错误: SSH 配置校验或监听检查工具不可用"
 		return 1
 	}
-	sshd -t || {
+	check_ssh_port_config || {
 		echo "错误: 当前 SSH 配置语法验证失败"
 		return 1
 	}
 
+	new_port=$((10#$new_port))
 	local configured_ports
-	configured_ports="$({
-		grep -Eh '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config 2>/dev/null
-		grep -Eh '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config.d/*.conf 2>/dev/null
-	} | awk '{print $2}' | sort -nu)"
-	if [ "$configured_ports" = "$new_port" ]; then
+	configured_ports="$(sshd -T | awk '$1 == "port" {print $2}' | sort -nu)" || return 1
+	if [ "$configured_ports" = "$new_port" ] && ssh_port_listening "$new_port"; then
 		echo "KPANEL_SSH_PORT $new_port"
 		echo "KPANEL_SSH_RESULT unchanged"
 		return 0
@@ -11549,27 +11593,6 @@ kpanel_ssh_port_noninteractive() {
 		echo "错误: SSH 配置语法验证失败"
 		return 1
 	fi
-	local listening="false"
-	local attempt
-	for attempt in {1..10}; do
-		if ss -H -ltn 2>/dev/null | awk -v port="${new_port}" '
-			{
-				address=$4
-				sub(/^.*:/, "", address)
-				if (address == port) found=1
-			}
-			END { exit(found ? 0 : 1) }
-		'; then
-			listening="true"
-			break
-		fi
-		sleep 0.2
-	done
-	[ "${listening}" = "true" ] || {
-		echo "错误: SSH 新端口未进入监听状态"
-		return 1
-	}
-
 	echo "KPANEL_SSH_PORT $new_port"
 	echo "KPANEL_SSH_RESULT applied"
 }
@@ -35403,14 +35426,9 @@ EOF
 
 			while true; do
 				clear
-				sed -i 's/^\s*#\?\s*Port/Port/' /etc/ssh/sshd_config
-
-				# 读取当前的 SSH 端口号
-				local current_port=$(grep -E '^ *Port [0-9]+' /etc/ssh/sshd_config | awk '{print $2}')
-
-				# 打印当前的 SSH 端口号
-				echo -e "当前的 SSH 端口号是:  ${gl_huang}$current_port ${gl_bai}"
-
+				local current_port
+				current_port=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}')
+				echo -e "当前配置的 SSH 端口号是:  ${gl_huang}$current_port ${gl_bai}"
 				echo "------------------------"
 				echo "端口号范围1到65535之间的数字。（输入0退出）"
 
@@ -35418,11 +35436,15 @@ EOF
 				read -e -p "请输入新的 SSH 端口号: " new_port
 
 				# 判断端口号是否在有效范围内
-				if [[ $new_port =~ ^[0-9]+$ ]]; then  # 检查输入是否为数字
-					if [[ $new_port -ge 1 && $new_port -le 65535 ]]; then
-						send_stats "SSH端口已修改"
-						new_ssh_port $new_port
-					elif [[ $new_port -eq 0 ]]; then
+				if [[ $new_port =~ ^[0-9]{1,5}$ ]]; then  # 检查输入是否为数字
+					if [ "$new_port" -ge 1 ] && [ "$new_port" -le 65535 ]; then
+						if new_ssh_port "$new_port"; then
+							send_stats "SSH端口已修改"
+						else
+							echo "SSH 端口修改失败，请保持当前连接并检查服务状态。"
+						fi
+						break_end
+					elif [ "$new_port" -eq 0 ]; then
 						send_stats "退出SSH端口修改"
 						break
 					else
