@@ -76,4 +76,41 @@ set -e
 [ "$failure_status" -eq 22 ]
 printf '%s\n' "$failure_output" | grep -F 'KPANEL_TEST_RESULT failed chatgpt' >/dev/null
 
+# Verify the two speedtest-go modes without consuming bandwidth.
+gh_proxy='https://'
+uname() { echo x86_64; }
+curl() { printf 'invalid release' >"${!#}"; }
+if result="$(KJ_TEST_NONINTERACTIVE=1 kpanel_run_test_noninteractive run speedtest 2>&1)"; then
+	echo "unverified speed tool was accepted" >&2
+	exit 1
+fi
+[[ "$result" == *"测速工具校验失败"* && "$result" == *"KPANEL_TEST_RESULT failed speedtest"* ]]
+
+sha256sum() { cat >/dev/null; }
+tar() { [[ "$*" == "-xzf tool.tar.gz speedtest-go" ]]; }
+timeout() {
+	case "$*" in
+		"150 ./speedtest-go --mask-isp --thread 2 --search China --filter-cc=CN --protocol tcp") echo "Test Server: China" ;;
+		"150 ./speedtest-go --mask-isp --thread 2") echo "Test Server: Auto" ;;
+		*) return 64 ;;
+	esac
+	printf 'Download: 20.00 Mbps\nUpload: 10.00 Mbps\n'
+}
+for selector in superspeed speedtest; do
+	grep -F $'KPANEL_TEST_ITEM\t'"$selector"$'\tnetwork\tspeedtest-go ' <<< "$catalog" >/dev/null
+	result="$(KJ_TEST_NONINTERACTIVE=1 kpanel_run_test_noninteractive run "$selector" 2>&1)"
+	[[ "$result" == *"KPANEL_TEST_RESULT succeeded $selector"* && "$result" == *"20.00"* && "$result" == *"10.00"* ]]
+	case "$selector" in
+		superspeed) [[ "$result" == *"Test Server: China"* ]] ;;
+		speedtest) [[ "$result" == *"Test Server: Auto"* ]] ;;
+	esac
+done
+
+timeout() { printf 'Download: 5.1 Mbps\nUpload: 0.00 Mbps\n'; }
+if result="$(KJ_TEST_NONINTERACTIVE=1 kpanel_run_test_noninteractive run superspeed 2>&1)"; then
+	echo "incomplete speed test was accepted" >&2
+	exit 1
+fi
+[[ "$result" == *"未获得完整"* && "$result" == *"KPANEL_TEST_RESULT failed superspeed"* ]]
+
 printf '%s\n' "kpanel_test_noninteractive_smoke=pass"

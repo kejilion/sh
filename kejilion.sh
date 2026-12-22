@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.24"
+sh_v="4.5.25"
 
 
 gl_hui='\e[37m'
@@ -17637,10 +17637,10 @@ KPANEL_TEST_ITEM	media	access	yeahwu 流媒体检测	检测常见流媒体与 AI
 KPANEL_TEST_ITEM	ip-quality	access	IP 质量体检	检测 IP 风险、信誉、邮件与流媒体质量	https://IP.Check.Place	8	network
 KPANEL_TEST_ITEM	besttrace	network	BestTrace 三网回程	检测三网回程延迟和路由	https://git.io/besttrace	8	network
 KPANEL_TEST_ITEM	mtr	network	MTR 三网回程	使用 MTR 检测三网回程线路	https://github.com/zhucaidan/mtr_trace/raw/main/mtr_trace.sh	8	network
-KPANEL_TEST_ITEM	superspeed	network	SuperSpeed 三网测速	执行国内三网节点带宽测试	https://git.io/superspeed_uxh	15	intensive
+KPANEL_TEST_ITEM	superspeed	network	speedtest-go 国内节点	从 Speedtest.net 的中国大陆节点中选点，测试下载、上传和延迟	https://github.com/showwin/speedtest-go	3	intensive
 KPANEL_TEST_ITEM	nxtrace-fast	network	NextTrace 快速回程	执行 TCP 快速回程路由测试	https://nxtrace.org/nt	8	network
 KPANEL_TEST_ITEM	backtrace	network	三网线路测试	检测电信、联通和移动回程线路	https://github.com/ludashi2020/backtrace/raw/main/install.sh	8	network
-KPANEL_TEST_ITEM	speedtest	network	多功能测速	运行 i-abc 多节点网络测速	https://github.com/i-abc/Speedtest/raw/main/speedtest.sh	15	intensive
+KPANEL_TEST_ITEM	speedtest	network	speedtest-go 自动选点	自动选择 Speedtest.net 节点，测试下载、上传、延迟和丢包	https://github.com/showwin/speedtest-go	3	intensive
 KPANEL_TEST_ITEM	net-quality	network	网络质量体检	检测延迟、抖动、丢包和网络质量	https://Net.Check.Place	10	network
 KPANEL_TEST_ITEM	tcp-quality	network	TCP 重传探测	检测 TCP 重传和连接质量	https://raw.githubusercontent.com/ibsgss/TcpQuality/main/runTcpQuality.sh	10	network
 KPANEL_TEST_ITEM	yabs	hardware	YABS 性能测试	测试 CPU、磁盘与网络；无 Swap 时按脚本创建 1 GiB /swapfile	https://yabs.sh	30	intensive
@@ -17650,6 +17650,55 @@ KPANEL_TEST_ITEM	ecs	comprehensive	融合怪综合测评	运行 spiritLHLS ECS �
 KPANEL_TEST_ITEM	nodequality	comprehensive	NodeQuality 综合测评	运行 NodeQuality 节点质量综合测试	https://run.NodeQuality.com	30	intensive
 KPANEL_TEST_CATALOG
 }
+
+run_speed_test() (
+	set -o pipefail
+	local selector="$1" arch digest workspace
+	case "$(uname -m)" in
+		x86_64)
+			arch=x86_64
+			digest=c55caae22927cd719a2f8c0bef96ecf74b5fe8ca919ff9200d76328ae5de9477 ;;
+		aarch64)
+			arch=arm64
+			digest=48f51504548d76d5dc2ce7f72e713bd3b4e35554028b7131467060688754c657 ;;
+		*) echo "测速工具暂仅支持 Linux x86_64 和 aarch64" >&2; return 1 ;;
+	esac
+	workspace=$(mktemp -d) || return 1
+	[[ "$workspace" == /* ]] || workspace="$PWD/$workspace"
+	trap 'rm -rf -- "$workspace"' EXIT
+	cd "$workspace" || return 1
+	export HOME="$PWD" TMPDIR="$PWD" LC_ALL=C
+	send_stats "网络测速 $selector"
+	echo "正在获取并校验 speedtest-go，测速会消耗流量..."
+	curl -qfsSL --proto '=https' --connect-timeout 8 --max-time 60 --max-filesize 16777216 \
+		"${gh_proxy}github.com/showwin/speedtest-go/releases/download/v1.8.3/speedtest-go_1.8.3_Linux_${arch}.tar.gz" -o tool.tar.gz || return 1
+	printf '%s  tool.tar.gz\n' "$digest" | sha256sum -c - >/dev/null || {
+		echo "测速工具校验失败，已停止运行" >&2
+		return 1
+	}
+	tar -xzf tool.tar.gz speedtest-go || return 1
+	set -- ./speedtest-go --mask-isp --thread 2
+	if [ "$selector" = superspeed ]; then
+		set -- "$@" --search China --filter-cc=CN --protocol tcp
+	fi
+
+	echo "测速中，请稍候..."
+	timeout 150 "$@" 2>&1 | awk '
+		/^Packet Loss Analyzer:/ { next }
+		/^(Ping|Latency):/ {
+			sub(/[[:space:]]+Jitter:/, "\nJitter:")
+			sub(/ Min:/, "\nMin:")
+		}
+		{ print; fflush() }
+		/^Download:/ && $2+0 > 0 { down=1 }
+		/^Upload:/ && $2+0 > 0 { up=1 }
+		END {
+			if (!(down && up)) {
+				print "未获得完整的下载和上传结果，请检查节点可用性或稍后重试。" > "/dev/stderr"
+				exit 1
+			}
+		}'
+)
 
 kpanel_run_remote_bash() {
 	local source_url="${1:-}"
@@ -17721,8 +17770,7 @@ kpanel_run_test_noninteractive() {
 					kpanel_run_remote_bash ${gh_proxy}raw.githubusercontent.com/zhucaidan/mtr_trace/main/mtr_trace.sh
 					;;
 				superspeed)
-					send_stats "Superspeed三网测速"
-					kpanel_run_remote_bash https://git.io/superspeed_uxh
+					run_speed_test "$selector"
 					;;
 				nxtrace-fast)
 					send_stats "nxtrace快速回程测试脚本"
@@ -17734,8 +17782,7 @@ kpanel_run_test_noninteractive() {
 					kpanel_run_remote_bash ${gh_proxy}raw.githubusercontent.com/ludashi2020/backtrace/main/install.sh
 					;;
 				speedtest)
-					send_stats "i-abc多功能测速脚本"
-					kpanel_run_remote_bash ${gh_proxy}raw.githubusercontent.com/i-abc/Speedtest/main/speedtest.sh
+					run_speed_test "$selector"
 					;;
 				net-quality)
 					send_stats "网络质量测试脚本"
@@ -17816,11 +17863,11 @@ linux_test() {
 	  echo -e "${gl_kjlan}网络线路测速"
 	  echo -e "${gl_kjlan}11.  ${gl_bai}besttrace 三网回程延迟路由测试"
 	  echo -e "${gl_kjlan}12.  ${gl_bai}mtr_trace 三网回程线路测试"
-	  echo -e "${gl_kjlan}13.  ${gl_bai}Superspeed 三网测速"
+	  echo -e "${gl_kjlan}13.  ${gl_bai}speedtest-go 国内节点"
 	  echo -e "${gl_kjlan}14.  ${gl_bai}nxtrace 快速回程测试脚本"
 	  echo -e "${gl_kjlan}15.  ${gl_bai}nxtrace 指定IP回程测试脚本"
 	  echo -e "${gl_kjlan}16.  ${gl_bai}ludashi2020 三网线路测试"
-	  echo -e "${gl_kjlan}17.  ${gl_bai}i-abc 多功能测速脚本"
+	  echo -e "${gl_kjlan}17.  ${gl_bai}speedtest-go 自动选点"
 	  echo -e "${gl_kjlan}18.  ${gl_bai}NetQuality 网络质量体检脚本 ${gl_huang}★${gl_bai}"
 	  echo -e "${gl_kjlan}19.  ${gl_bai}TcpQuality TCP重传探测脚本 ${gl_huang}★${gl_bai}"
 
@@ -17876,8 +17923,9 @@ linux_test() {
 			  ;;
 		  13)
 			  clear
-			  send_stats "Superspeed三网测速"
-			  bash <(curl -Lso- https://git.io/superspeed_uxh)
+			  run_speed_test superspeed
+			  break_end "$?"
+			  continue
 			  ;;
 		  14)
 			  clear
@@ -17920,8 +17968,9 @@ linux_test() {
 
 		  17)
 			  clear
-			  send_stats "i-abc多功能测速脚本"
-			  bash <(curl -sL ${gh_proxy}raw.githubusercontent.com/i-abc/Speedtest/main/speedtest.sh)
+			  run_speed_test speedtest
+			  break_end "$?"
+			  continue
 			  ;;
 
 		  18)
