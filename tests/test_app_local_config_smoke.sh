@@ -90,8 +90,12 @@ for name in ../apps-local/r linked-official; do
 done
 
 # Exercise a menu redraw without loading the host marker or executing catalog code.
-sed -n '/^linux_panel() {$/,/^kpanel_menu() {$/ { /^kpanel_menu() {$/d; p; }' "$script_path" |
-	sed "s|/home/docker/appno.txt|$test_root/appno.txt|g" > "$test_root/panel.sh"
+{
+	printf 'kj_require() { :; }\n'
+	sed -n '/^kj_app_menu_prompt() {$/,/^}$/p' "$(dirname "$script_path")/lib/app_market.sh"
+	sed -n '/^kj_app_dispatch_external() {$/,/^}$/p' "$(dirname "$script_path")/lib/app_market.sh"
+	sed -n '/^linux_panel() {$/,/^kpanel_menu() {$/ { /^kpanel_menu() {$/d; p; }' "$script_path"
+} | sed "s|/home/docker/appno.txt|$test_root/appno.txt|g" > "$test_root/panel.sh"
 source "$test_root/panel.sh"
 clear() { :; }
 refresh_apps_catalog() { :; }

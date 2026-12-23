@@ -19,36 +19,42 @@ fail() {
 	exit 1
 }
 
+sysres_mod="${project_root}/lib/kpanel_sysres.sh"
+common_mod="${project_root}/lib/kpanel_common.sh"
+netfw_mod="${project_root}/lib/net_fw_frp.sh"
+
 grep -F '[ "${KJ_SYSTEM_RESOURCE_NONINTERACTIVE:-}" = "1" ] ||' "${script_path}" >/dev/null
 grep -F 'kpanel_system_resource_dispatch "$@"' "${script_path}" >/dev/null
-grep -F 'iptables_panel_ping_action enable-ping' "${script_path}" >/dev/null || fail "SSH firewall menu does not use the shared Ping transaction"
-grep -F 'iptables_panel_ping_action disable-ping' "${script_path}" >/dev/null || fail "SSH firewall menu does not use the shared Ping transaction"
-grep -F 'kpanel_system_resource_file_within_bounds "$path" 262144 1024' "${script_path}" >/dev/null
-grep -F 'kpanel_system_resource_file_within_bounds "$target" 262144 512' "${script_path}" >/dev/null
-grep -F '[ "$bytes" -le 524288 ]' "${script_path}" >/dev/null
-grep -F 'iptables -w 5 "$@"' "${script_path}" >/dev/null
-grep -F 'iptables-restore -w 5' "${script_path}" >/dev/null
-grep -F 'allow-ip|block-ip|remove-ip)' "${script_path}" >/dev/null
-grep -F 'open-all|close-all|enable-ping|disable-ping|enable-ddos|disable-ddos)' "${script_path}" >/dev/null
-grep -F 'printf '\''%s\n'\'' "/var/lib/kejilion-panel"' "${script_path}" >/dev/null
-grep -F 'chown -R -- 0:0 "$destination"' "${script_path}" >/dev/null
-grep -F 'find "$destination" -type d -exec chmod 700' "${script_path}" >/dev/null
-grep -F 'find "$destination" -type f -exec chmod 600' "${script_path}" >/dev/null
-grep -F 'flock -w 5 -x 9' "${script_path}" >/dev/null
-grep -F 'printf '\''%s\n'\'' "/run/kejilion-system-resource"' "${script_path}" >/dev/null
-grep -F 'exec 9<>"$lock_file"' "${script_path}" >/dev/null
-if grep -F '/run/lock/kejilion-system-resource.lock' "${script_path}" >/dev/null; then
+grep -F 'iptables_panel_ping_action enable-ping' "${netfw_mod}" >/dev/null || fail "SSH firewall menu does not use the shared Ping transaction"
+grep -F 'iptables_panel_ping_action disable-ping' "${netfw_mod}" >/dev/null || fail "SSH firewall menu does not use the shared Ping transaction"
+grep -F 'kpanel_system_resource_file_within_bounds "$path" 262144 1024' "${common_mod}" "${sysres_mod}" >/dev/null
+grep -F 'kpanel_system_resource_file_within_bounds "$target" 262144 512' "${common_mod}" "${sysres_mod}" >/dev/null
+grep -F '[ "$bytes" -le 524288 ]' "${sysres_mod}" >/dev/null
+grep -F 'iptables -w 5 "$@"' "${sysres_mod}" >/dev/null
+grep -F 'iptables-restore -w 5' "${sysres_mod}" >/dev/null
+grep -F 'allow-ip|block-ip|remove-ip)' "${sysres_mod}" >/dev/null
+grep -F 'open-all|close-all|enable-ping|disable-ping|enable-ddos|disable-ddos)' "${sysres_mod}" >/dev/null
+grep -F 'printf '\''%s\n'\'' "/var/lib/kejilion-panel"' "${common_mod}" >/dev/null
+grep -F 'chown -R -- 0:0 "$destination"' "${common_mod}" >/dev/null
+grep -F 'find "$destination" -type d -exec chmod 700' "${common_mod}" >/dev/null
+grep -F 'find "$destination" -type f -exec chmod 600' "${common_mod}" >/dev/null
+grep -F 'flock -w 5 -x 9' "${sysres_mod}" >/dev/null
+grep -F 'printf '\''%s\n'\'' "/run/kejilion-system-resource"' "${common_mod}" >/dev/null
+grep -F 'exec 9<>"$lock_file"' "${sysres_mod}" >/dev/null
+if grep -F '/run/lock/kejilion-system-resource.lock' "${script_path}" "${common_mod}" "${sysres_mod}" >/dev/null; then
 	fail "system-resource still uses the world-writable /run/lock parent"
 fi
 
 adapter_body="$(
-	sed -n '/^# KPanel system resource protocol start/,/^# KPanel system resource protocol end/p' "${script_path}" |
-		sed 's/\r$//'
+	printf 'kj_require() { :; }\n'
+	grep -Fx 'KPANEL_SYSTEM_RESOURCE_PROTOCOL_VERSION="3"' "${script_path}"
+	sed 's/\r$//' "${common_mod}"
+	sed 's/\r$//' "${sysres_mod}"
 )"
 [ -n "${adapter_body}" ] || fail "system-resource adapter block was not found"
-grep -Fqx 'KPANEL_SYSTEM_RESOURCE_PROTOCOL_VERSION="3"' <<< "${adapter_body}" ||
+grep -Fqx 'KPANEL_SYSTEM_RESOURCE_PROTOCOL_VERSION="3"' "${script_path}" ||
 	fail "system-resource protocol v3 marker is missing"
-[ "$(grep -Fxc 'KPANEL_SYSTEM_RESOURCE_PROTOCOL_VERSION="3"' <<< "${adapter_body}")" -eq 1 ] ||
+[ "$(grep -Fxc 'KPANEL_SYSTEM_RESOURCE_PROTOCOL_VERSION="3"' "${script_path}")" -eq 1 ] ||
 	fail "system-resource protocol v3 marker must be unique"
 printf '%s\n' "${adapter_body}" | grep -F '[ "$command_source" = "--command-stdin" ]' >/dev/null ||
 	fail "cron command stdin marker is missing"

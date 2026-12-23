@@ -29,9 +29,9 @@ gh_https_url=https://
 gh_proxy=https://
 
 # Run the actual application branch, redirecting its /opt paths into a sandbox.
-awk '/^[[:space:]]*60\|jms\)/ { capture=1; next }
-     /^[[:space:]]*61\|libretranslate\)/ { exit }
-     capture && !/^[[:space:]]*;;/ { print }' "$project_root/kejilion.sh" |
+awk '/^[[:space:]]*60\)/ { capture=1; next }
+     /^[[:space:]]*61\)/ { exit }
+     capture && !/^[[:space:]]*;;/ { print }' "$project_root/lib/apps_builtin.sh" |
   sed -e "s|/opt|$test_root/opt|g" -e "s|3a9fb2b5256ae60eff1340cca24a1546157d09fc174244b342f38e4117418f87|$(sha256sum "${test_root}/fixture/${archive}" | cut -d ' ' -f 1)|g" > "$test_root/branch.sh"
 is_valid_port() { [[ $1 =~ ^[0-9]+$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
 install() { :; }

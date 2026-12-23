@@ -3,18 +3,20 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 script_path="${project_root}/kejilion.sh"
+mod_path="${project_root}/lib/kpanel_tuning.sh"
 
 bash -n "${script_path}"
-grep -F 'kpanel_set_dns_noninteractive() {' "${script_path}" >/dev/null
+bash -n "${mod_path}"
+grep -F 'kpanel_set_dns_noninteractive() {' "${mod_path}" >/dev/null
 grep -F 'kpanel_protocol_active() {' "${script_path}" >/dev/null
 grep -F 'if ! kpanel_protocol_active; then' "${script_path}" >/dev/null
-grep -F '[ "${KJ_DNS_NONINTERACTIVE:-}" = "1" ] || return 2' "${script_path}" >/dev/null
-grep -F 'KPANEL_DNS_MANAGER systemd-resolved' "${script_path}" >/dev/null
-grep -F 'KPANEL_DNS_MANAGER resolv.conf' "${script_path}" >/dev/null
-grep -F 'KPANEL_DNS_RESULT applied' "${script_path}" >/dev/null
-grep -F 'KPANEL_DNS_RESULT unchanged' "${script_path}" >/dev/null
-grep -F 'kpanel_dns_restore_file "$target" "$backup" "$existed" "$old_immutable"' "${script_path}" >/dev/null
-grep -F 'systemctl reload-or-restart systemd-resolved.service' "${script_path}" >/dev/null
+grep -F '[ "${KJ_DNS_NONINTERACTIVE:-}" = "1" ] || return 2' "${mod_path}" >/dev/null
+grep -F 'KPANEL_DNS_MANAGER systemd-resolved' "${mod_path}" >/dev/null
+grep -F 'KPANEL_DNS_MANAGER resolv.conf' "${mod_path}" >/dev/null
+grep -F 'KPANEL_DNS_RESULT applied' "${mod_path}" >/dev/null
+grep -F 'KPANEL_DNS_RESULT unchanged' "${mod_path}" >/dev/null
+grep -F 'kpanel_dns_restore_file "$target" "$backup" "$existed" "$old_immutable"' "${mod_path}" >/dev/null
+grep -F 'systemctl reload-or-restart systemd-resolved.service' "${mod_path}" >/dev/null
 grep -F 'kpanel_set_dns_noninteractive "$@"' "${script_path}" >/dev/null
 
 validator_body="$(
@@ -23,7 +25,7 @@ validator_body="$(
 		capture { print }
 		capture && /^}$/ { completed++ }
 		capture && completed == 2 { exit }
-	' "${script_path}"
+	' "${mod_path}"
 )"
 eval "${validator_body}"
 

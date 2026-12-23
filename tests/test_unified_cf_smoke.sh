@@ -4,10 +4,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 for name in web_cf_enable web_ban_install web_ban_clear web_ban_remove check_cf_mode ddos_rule_add_once ddos_rule_remove_all enable_ddos_defense disable_ddos_defense web_security kpanel_ldnmp_escape kpanel_ldnmp_site_jail_json kpanel_ldnmp_migration_json kpanel_ldnmp_fail2ban_logs_json kpanel_ldnmp_ddos_rules_present kpanel_ldnmp_cloudflare_status_json kpanel_ldnmp_cloudflare_shield_off cf_shield_install_script nginx_template_install kpanel_ldnmp_protection_json; do
-  sed -n "/^$name() {/,/^}/p" "$root/kejilion.sh"
+  sed -n "/^$name() {/,/^}/p" "$root/lib/ldnmp.sh" "$root/lib/web_waf.sh" "$root/lib/net_fw_frp.sh"
 done | sed "s|/home/web|$fixture/web|g; s|/etc/fail2ban|$fixture/fail2ban|g; s|/var/log/fail2ban.log|$fixture/fail2ban.log|g; s|/root/CF-Under-Attack.sh|$fixture/root/CF-Under-Attack.sh|g" > "$fixture/functions"
 source "$fixture/functions"
-sed -n '/^web_ban_install() {/,/^}/p' "$root/kejilion.sh" | sed "s|/home/web|$fixture/web|g" > "$fixture/real-web-ban-install"
+sed -n '/^web_ban_install() {/,/^}/p' "$root/lib/web_waf.sh" | sed "s|/home/web|$fixture/web|g" > "$fixture/real-web-ban-install"
 mkdir -p "$fixture/web/config/waf" "$fixture/fail2ban/jail.d"
 calls="$fixture/calls"; : > "$calls"; waf_remove_failure=0; waf_clear_failure=0
 test_python="${PYTHON:-$(command -v python3)}"
@@ -77,24 +77,29 @@ legacy_shield_call="$fixture/legacy-shield-call"
 )
 grep -Fxq 'user@example.com token-123 zone-456' "$legacy_shield_call"
 grep -Fxq "*/5 * * * * $fixture/root/CF-Under-Attack.sh" "$fixture/legacy-crontab"
-! grep -Fq 'raw.githubusercontent.com/kejilion/sh/main/CF-Under-Attack.sh' "$root/kejilion.sh"
+! grep -Fq 'raw.githubusercontent.com/kejilion/sh/main/CF-Under-Attack.sh' "$root/kejilion.sh" "$root/lib/ldnmp.sh"
 for language in cn en tw jp kr ir ru; do
   localized_script="$root/$language/kejilion.sh"
   [ -f "$localized_script" ] || exit 1
   bash -n "$localized_script"
-  [ "$(grep -Fc 'cf_shield_install_script() {' "$localized_script")" -eq 1 ]
-  grep -Fq "revision='f02b7b8d59fd090006304a998ea2b3410ae5f736'" "$localized_script"
-  grep -Fq "expected_sha='781265062ba74bdeccb443177a9580190942c379dbe1e19a78ba1c774400086c'" "$localized_script"
-  ! grep -Fq 'raw.githubusercontent.com/kejilion/sh/main/CF-Under-Attack.sh' "$localized_script"
-  grep -Fq 'cf_shield_install_script "$cfuser" "$cftoken" "$cfzonID"' "$localized_script"
+  check_target="$localized_script"
+  if [ "$language" = cn ]; then
+    ! grep -Fq 'raw.githubusercontent.com/kejilion/sh/main/CF-Under-Attack.sh' "$localized_script"
+    check_target="$root/lib/ldnmp.sh"
+  fi
+  [ "$(grep -Fc 'cf_shield_install_script() {' "$check_target")" -eq 1 ]
+  grep -Fq "revision='f02b7b8d59fd090006304a998ea2b3410ae5f736'" "$check_target"
+  grep -Fq "expected_sha='781265062ba74bdeccb443177a9580190942c379dbe1e19a78ba1c774400086c'" "$check_target"
+  ! grep -Fq 'raw.githubusercontent.com/kejilion/sh/main/CF-Under-Attack.sh' "$check_target"
+  grep -Fq 'cf_shield_install_script "$cfuser" "$cftoken" "$cfzonID"' "$check_target"
   case "$language" in
-    en|tw|jp|kr) grep -Fq 'cf_shield_install_script "$cfuser" "$cftoken" "$cfzone" || return $?' "$localized_script" ;;
+    en|tw|jp|kr) grep -Fq 'cf_shield_install_script "$cfuser" "$cftoken" "$cfzone" || return $?' "$check_target" ;;
   esac
   case "$language" in
     cn|en|tw|jp|kr)
-      grep -Fq 'nginx_template_install() {' "$localized_script"
-      [ "$(grep -Fc 'nginx_template_install || return $?' "$localized_script")" -ge 2 ]
-      ! sed -n '/^nginx_br() {/,/^}/p; /^nginx_zstd() {/,/^}/p' "$localized_script" | grep -Fq 'nginx/main/nginx10.conf'
+      grep -Fq 'nginx_template_install() {' "$check_target"
+      [ "$(grep -Fc 'nginx_template_install || return $?' "$check_target")" -ge 2 ]
+      ! sed -n '/^nginx_br() {/,/^}/p; /^nginx_zstd() {/,/^}/p' "$check_target" | grep -Fq 'nginx/main/nginx10.conf'
       ;;
   esac
 done
@@ -207,7 +212,7 @@ if web_ban_remove; then echo "missing owner state must stop CF cleanup" >&2; exi
 grep -Fx ban-remove "$calls"
 waf_remove_failure=0
 # Both protocol status and the menu initialize the interpreter before parsing.
-status_body="$(sed -n '/^ldnmp_environment_status() {/,/^}/p' "$root/kejilion.sh")"
+status_body="$(sed -n '/^ldnmp_environment_status() {/,/^}/p' "$root/lib/ldnmp.sh")"
 [[ "$status_body" == *'protection_json=$(kpanel_ldnmp_protection_json "$waf" "$waf_mode")'* ]]
 eval "$(printf '%s\n' "$status_body" | sed "s|/home|$fixture|g")"
 docker() { return 1; }; iptables() { return 1; }; ss() { :; }
@@ -330,7 +335,7 @@ crontab() { printf 'no crontab for root\n' >&2; return 1; }
 kpanel_ldnmp_cloudflare_shield_off "$fixture/root/CF-Under-Attack.sh"
 [ ! -e "$fixture/root/CF-Under-Attack.sh" ]
 # Restore/uninstall must clean remote ownership while Nginx is still running.
-"$test_python" - "$root/kejilion.sh" <<'PY'
+"$test_python" - "$root/lib/ldnmp.sh" <<'PY'
 import sys
 s=open(sys.argv[1],encoding='utf-8').read()
 for name in ['ldnmp_uninstall_action','ldnmp_restore_action']:

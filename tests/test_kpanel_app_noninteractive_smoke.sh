@@ -2,14 +2,15 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-script_path="${project_root}/kejilion.sh"
+entry_script_path="${project_root}/kejilion.sh"
+script_path="${project_root}/lib/app_market.sh"
 
 protocol_body="$(
 	awk '
 		/^kpanel_protocol_active\(\) \{/ { capture=1 }
 		capture { print }
 		capture && /^}$/ { exit }
-	' "${script_path}"
+	' "${entry_script_path}"
 )"
 helper_body="$(
 	awk '
@@ -239,7 +240,7 @@ management_helpers="$(
 			$0 ~ "^" helper "\\(\\) \\{" { capture=1 }
 			capture { print }
 			capture && /^}$/ { print ""; capture=0; exit }
-		' "${script_path}"
+		' "${project_root}/lib/docker.sh" "${script_path}"
 	done | sed "s|/home/docker|${test_app_root}|g"
 )"
 eval "${management_helpers}"

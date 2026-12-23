@@ -3,7 +3,7 @@ set -eu
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$(mktemp -d /tmp/kpanel-site-public-ports.XXXXXXXX)"
 trap 'rm -rf -- "$fixture"' EXIT
-sed -n '/^linux_ldnmp() {/,/^moltbot_menu() {/p' "$root/kejilion.sh" > "$fixture/ldnmp"
+sed -n '/^linux_ldnmp() {/,/^}/p' "$root/lib/ldnmp.sh" > "$fixture/ldnmp"
 {
   echo 'run_recipe() { case "$1" in'
   awk '/^[[:space:]]*(25|26)\)/ { active=1 } active { print } active && /^[[:space:]]*;;/ { active=0 }' "$fixture/ldnmp"

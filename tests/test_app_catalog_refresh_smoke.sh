@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-script_path=${1:-"$(cd "$(dirname "$0")/.." && pwd)/kejilion.sh"}
+script_path=${1:-"$(cd "$(dirname "$0")/.." && pwd)/lib/app_market.sh"}
 helper_body=$(
 	awk '
 		/^refresh_apps_catalog\(\) \{/ { capture=1 }

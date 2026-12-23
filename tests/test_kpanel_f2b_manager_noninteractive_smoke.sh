@@ -11,14 +11,14 @@ sed 's/\r$//' "$source_script" > "$script_path"
 bash -n "$script_path"
 grep -Fqx 'KPANEL_F2B_MANAGER_PROTOCOL_VERSION="1"' "$script_path"
 [ "$(grep -Fxc 'KPANEL_F2B_MANAGER_PROTOCOL_VERSION="1"' "$script_path")" -eq 1 ]
-grep -F 'kpanel_f2b_manager_dispatch "$@"' "$script_path" >/dev/null
+grep -F 'kpanel_f2b_manager_dispatch "$@"' "${project_root}/lib/kpanel_f2b.sh" >/dev/null
 
 functions="$({
 	awk '
 		/^kpanel_f2b_jail_name\(\) \{/ { capture=1 }
 		/^f2b_sshd\(\) \{/ { exit }
 		capture { print }
-	' "$script_path"
+	' "${project_root}/lib/kpanel_f2b.sh"
 })"
 eval "$functions"
 

@@ -12,7 +12,7 @@ for script_path in "${script_paths[@]}"; do
 	grep -F '[ "${KJ_SSH_PORT_NONINTERACTIVE:-}" = "1" ] || return 2' "${script_path}" >/dev/null
 	grep -F 'new_ssh_port "$new_port" || return 1' "${script_path}" >/dev/null
 	grep -F 'ss -H -ltn' "${script_path}" >/dev/null
-	grep -F '错误: SSH 新端口未进入监听状态' "${script_path}" >/dev/null
+	grep -F '错误: SSH 新端口未进入监听状态' "${project_root}/lib/kpanel_tuning.sh" >/dev/null
 	grep -F 'KPANEL_SSH_RESULT applied' "${script_path}" >/dev/null
 	grep -F 'KPANEL_SSH_RESULT unchanged' "${script_path}" >/dev/null
 	grep -F 'KPANEL_SSH_PORT $new_port' "${script_path}" >/dev/null
@@ -66,8 +66,13 @@ esac
 EOF
 chmod +x "$sandbox/systemctl"
 cd "$sandbox"
-eval "$(sed -n '/^ssh_port_listening() {/,/^kpanel_ssh_port_noninteractive() {/p' "$script_path" |
-	sed -e '$d' -e 's|/etc/ssh/sshd_config|./sshd_config|g' -e 's|/run/sshd|./run/sshd|g')"
+eval "$(
+	{
+		sed -n '/^ssh_port_listening() {/,/^}/p' "$script_path"
+		sed -n '/^check_ssh_port_config() {/,/^new_ssh_port() {/p' "${project_root}/lib/kpanel_tuning.sh" | sed '$d'
+		sed -n '/^new_ssh_port() {/,/^}/p' "${project_root}/lib/kpanel_tuning.sh"
+	} | sed -e 's|/etc/ssh/sshd_config|./sshd_config|g' -e 's|/run/sshd|./run/sshd|g'
+)"
 sshd() { grep -q '^Port ' sshd_config; }
 open_port() { echo "open $1" >> actions; }
 sleep() { :; }

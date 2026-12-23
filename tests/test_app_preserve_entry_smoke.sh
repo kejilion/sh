@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-eval "$(awk '/^kpanel_app_restore_access_mode\(\) \{/ {capture=1} capture {print} capture && /^}$/ {exit}' "$project_root/kejilion.sh")"
+eval "$(awk '/^kpanel_app_restore_access_mode\(\) \{/ {capture=1} capture {print} capture && /^}$/ {exit}' "$project_root/lib/app_market.sh")"
 calls=""
 kpanel_app_write_access_mode() {
     case "$1" in direct|domain_only) ;; *) return 1 ;; esac

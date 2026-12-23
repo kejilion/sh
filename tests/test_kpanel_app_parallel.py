@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
-SOURCE = (Path(__file__).resolve().parent.parent / "kejilion.sh").read_text()
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = (ROOT / "lib/core.sh").read_text() + "\n" + (ROOT / "lib/app_market.sh").read_text()
 
 
 class ParallelAppTests(unittest.TestCase):

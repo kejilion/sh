@@ -6,8 +6,9 @@ trap 'rm -rf -- "$fixture"' EXIT
 
 for relative in kejilion.sh cn/kejilion.sh; do
   (
+    grep -Fq 'kpanel_proxy_cli() {' "$root/$relative"
     for name in nginx_install_update_dependencies ldnmp_Proxy kpanel_app_write_proxy kpanel_proxy_cli; do
-      sed -n "/^$name() {/,/^}/p" "$root/$relative"
+      sed -n "/^$name() {/,/^}/p" "$root/lib/ldnmp.sh"
     done > "$fixture/functions"
     source "$fixture/functions"
     calls=''

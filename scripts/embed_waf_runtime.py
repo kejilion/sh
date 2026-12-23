@@ -44,12 +44,12 @@ shared_waf() {
 
 '''
 parser=argparse.ArgumentParser();parser.add_argument('--check',action='store_true');args=parser.parse_args()
-for path in (root/'kejilion.sh',root/'cn/kejilion.sh'):
-    text=path.read_text(encoding='utf-8')
-    start=text.index('shared_waf_python() {') if 'shared_waf_python() {' in text else text.index('shared_waf_prepare() {')
-    end=text.index('shared_waf_refresh() {',start)
-    updated=text[:start]+wrappers+text[end:]
-    if args.check:
-        if text!=updated:raise SystemExit('Embedded runtime out of date: '+str(path))
-    else:
-        with path.open('w',encoding='utf-8',newline='\n') as stream:stream.write(updated)
+target=root/'lib'/'web_waf.sh'
+text=target.read_text(encoding='utf-8')
+start=text.index('shared_waf_python() {') if 'shared_waf_python() {' in text else text.index('shared_waf_prepare() {')
+end=text.index('shared_waf_refresh() {',start)
+updated=text[:start]+wrappers+text[end:]
+if args.check:
+    if text!=updated:raise SystemExit('Embedded runtime out of date: '+str(target))
+else:
+    with target.open('w',encoding='utf-8',newline='\n') as stream:stream.write(updated)

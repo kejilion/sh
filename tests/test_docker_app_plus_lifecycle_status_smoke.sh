@@ -2,7 +2,7 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-script_path="${project_root}/kejilion.sh"
+script_path="${project_root}/lib/app_market.sh"
 function_body="$(
 	awk '
 		/^docker_app_plus\(\) \{/ { capture=1 }

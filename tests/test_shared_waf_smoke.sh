@@ -3,9 +3,9 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
-bash -n "$root/kejilion.sh"
+bash -n "$root/kejilion.sh" "$root/lib/web_waf.sh" "$root/lib/ldnmp.sh"
 for name in shared_waf_revision shared_waf_manifest shared_waf_verified shared_waf_prepare shared_waf_cached shared_waf shared_waf_refresh shared_waf_remove_rotation nginx_reload nginx_waf nginx_waf_configure web_security shared_waf_mode web_ban_remove nginx_wait_ready nginx_upgrade ldnmp_upgrade_all nginx_install_all ldnmp_protection_action ldnmp_uninstall_action; do
-  sed -n "/^$name() {/,/^}/p" "$root/kejilion.sh" >> "$fixture/functions"
+  sed -n "/^$name() {/,/^}/p" "$root/lib/web_waf.sh" "$root/lib/ldnmp.sh" >> "$fixture/functions"
 done
 sed -e "s|/home/web|$fixture/web|g" -e "s|/root/.waf-cron-cleanup.|$fixture/.waf-cron-cleanup.|g" "$fixture/functions" > "$fixture/isolated"
 source "$fixture/isolated"
@@ -201,7 +201,7 @@ cmp "$cron_state" "$fixture/cron-expected"
   mkdir -p "$backup_home/web"
   printf 'retained\n' > "$backup_home/web/data"
   for name in ldnmp_backup_action ldnmp_uninstall_action; do
-    sed -n "/^$name() {/,/^}/p" "$root/kejilion.sh"
+    sed -n "/^$name() {/,/^}/p" "$root/lib/ldnmp.sh"
   done | sed "s|/home|$backup_home|g" > "$fixture/backup-functions"
   source "$fixture/backup-functions"
   sh_v=test

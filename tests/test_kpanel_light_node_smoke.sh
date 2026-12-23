@@ -7,8 +7,13 @@ temporary_dir="$(mktemp -d)"
 trap 'rm -rf -- "${temporary_dir}"' EXIT
 
 normalized_script="${temporary_dir}/kejilion.sh"
-sed 's/\r$//' "${script_path}" >"${normalized_script}"
-bash -n "${normalized_script}"
+{
+	sed 's/\r$//' "${project_root}/lib/kpanel_node.sh"
+	printf '\n'
+	sed 's/\r$//' "${script_path}"
+} >"${normalized_script}"
+bash -n "${script_path}"
+bash -n "${project_root}/lib/kpanel_node.sh"
 
 extract_heredoc() {
 	local marker="$1" terminator="$2" output="$3"

@@ -4,9 +4,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 # Extract only the adapter and menu body, never source the host-management entrypoint.
-sed -n -e '/^kpanel_web_prepare_config() {/,/^}/p' \
-  -e '/^kpanel_web_http_mode() {/,/^}/p' \
-  -e '/^kpanel_web_redirect_target_valid()/,/^kpanel_web_recipe_requires_document_root()/p' "$root/kejilion.sh" | sed '$d' > "$fixture/adapter.sh"
+{
+  sed -n -e '/^kpanel_web_prepare_config() {/,/^}/p' "$root/lib/web_site_access.sh"
+  sed -n -e '/^kpanel_web_http_mode() {/,/^}/p' \
+    -e '/^kpanel_web_redirect_target_valid()/,/^kpanel_web_recipe_requires_document_root()/p' "$root/lib/ldnmp.sh" | sed '$d'
+} > "$fixture/adapter.sh"
 source "$fixture/adapter.sh"
 for target in new.example.com WWW.example.com xn--test-example.com; do
   kpanel_web_redirect_target_valid "$target"
@@ -27,7 +29,7 @@ for target in old.example.com 'evil.com;id' ''; do
   if kpanel_run_web_recipe_cli 22 old.example.com "$target"; then exit 1; fi
 done
 if kpanel_run_web_recipe_cli 20 old.example.com new.example.com; then exit 1; fi
-awk '/webname="站点重定向"/ { capture=1 } capture && /^[[:space:]]*;;/ { exit } capture { print }' "$root/kejilion.sh" > "$fixture/menu.sh"
+awk '/webname="站点重定向"/ { capture=1 } capture && /^[[:space:]]*;;/ { exit } capture { print }' "$root/lib/ldnmp.sh" > "$fixture/menu.sh"
 eval "redirect_menu() { $(cat "$fixture/menu.sh"); }"
 trace() { echo "$1" >> "$fixture/trace"; test "${fail_at:-}" != "$1"; }
 send_stats() { :; }

@@ -36,37 +36,31 @@ assert_file_line() {
 	grep -Fqx -- "${expected}" "${file}" || fail "missing exact command: ${expected}"
 }
 
+disk_mod="${project_root}/lib/kpanel_disk.sh"
+common_mod="${project_root}/lib/kpanel_common.sh"
+
 grep -F '[ "${KJ_DISK_MANAGEMENT_NONINTERACTIVE:-}" = "1" ] ||' "${script_path}" >/dev/null
 grep -F 'KPANEL_DISK_MANAGEMENT_PROTOCOL_VERSION="1"' "${script_path}" >/dev/null
 grep -F 'kpanel_disk_management_dispatch "$@"' "${script_path}" >/dev/null
-grep -F 'printf '\''%s\n'\'' "/run/lock/kejilion-kpanel-disk.lock"' "${script_path}" >/dev/null
-grep -F 'flock -w 5 -x 9' "${script_path}" >/dev/null
-grep -F 'kpanel_system_resource_path_has_no_symlink "$mountpoint"' "${script_path}" >/dev/null
-grep -F '[ "${#encoded}" -le 8192 ]' "${script_path}" >/dev/null
-grep -F 'kpanel_disk_management_prune_fstab_backups 15' "${script_path}" >/dev/null
-grep -F 'mount --source "$KPANEL_DISK_MANAGEMENT_DEVICE_PATH" --target "$KPANEL_DISK_MANAGEMENT_MOUNTPOINT"' "${script_path}" >/dev/null
-grep -F 'umount -- "$KPANEL_DISK_MANAGEMENT_MOUNTPOINT"' "${script_path}" >/dev/null
-if grep -E 'umount[[:space:]]+(-f|-l|--force|--lazy)' "${script_path}" >/dev/null; then
+grep -F 'printf '\''%s\n'\'' "/run/lock/kejilion-kpanel-disk.lock"' "${disk_mod}" >/dev/null
+grep -F 'flock -w 5 -x 9' "${disk_mod}" >/dev/null
+grep -F 'kpanel_system_resource_path_has_no_symlink "$mountpoint"' "${disk_mod}" >/dev/null
+grep -F '[ "${#encoded}" -le 8192 ]' "${disk_mod}" >/dev/null
+grep -F 'kpanel_disk_management_prune_fstab_backups 15' "${disk_mod}" >/dev/null
+grep -F 'mount --source "$KPANEL_DISK_MANAGEMENT_DEVICE_PATH" --target "$KPANEL_DISK_MANAGEMENT_MOUNTPOINT"' "${disk_mod}" >/dev/null
+grep -F 'umount -- "$KPANEL_DISK_MANAGEMENT_MOUNTPOINT"' "${disk_mod}" >/dev/null
+if grep -E 'umount[[:space:]]+(-f|-l|--force|--lazy)' "${disk_mod}" >/dev/null; then
 	fail "disk-management must not force or lazy unmount"
 fi
 
-system_body="$(
-	sed -n '/^# KPanel system resource protocol start/,/^# KPanel system resource protocol end/p' "${script_path}" |
-		sed 's/\r$//'
-)"
-disk_body="$(
-	sed -n '/^# KPanel disk management protocol start/,/^# KPanel disk management protocol end/p' "${script_path}" |
-		sed 's/\r$//'
-)"
-cn_disk_body="$(
-	sed -n '/^# KPanel disk management protocol start/,/^# KPanel disk management protocol end/p' "${cn_script_path}" |
-		sed 's/\r$//'
-)"
+system_body="$(sed 's/\r$//' "${common_mod}")"
+disk_body="$(printf 'kj_require() { :; }\nKPANEL_DISK_MANAGEMENT_PROTOCOL_VERSION="1"\n'; sed 's/\r$//' "${disk_mod}")"
 [ -n "${system_body}" ] || fail "system-resource dependency block was not found"
 [ -n "${disk_body}" ] || fail "disk-management adapter block was not found"
-[ "$(grep -Fxc 'KPANEL_DISK_MANAGEMENT_PROTOCOL_VERSION="1"' <<< "${disk_body}")" -eq 1 ] ||
+[ "$(grep -Fxc 'KPANEL_DISK_MANAGEMENT_PROTOCOL_VERSION="1"' "${script_path}")" -eq 1 ] ||
 	fail "disk-management protocol marker must be unique"
-[ "${disk_body}" = "${cn_disk_body}" ] || fail "root and cn disk-management blocks differ"
+[ "$(grep -Fxc 'KPANEL_DISK_MANAGEMENT_PROTOCOL_VERSION="1"' "${cn_script_path}")" -eq 1 ] ||
+	fail "cn disk-management protocol marker must be unique"
 if grep -F 'rm -rf' <<< "${disk_body}" >/dev/null; then
 	fail "disk-management backup cleanup must not use broad recursive removal"
 fi
@@ -74,7 +68,7 @@ fi
 normalized_script="${test_root}/kejilion.normalized.sh"
 sed 's/\r$//' "${script_path}" > "${normalized_script}"
 set +e
-KJ_DISK_MANAGEMENT_NONINTERACTIVE=1 bash "${normalized_script}" kpanel disk-management unknown \
+KJ_LIB_DIR="${project_root}/lib" KJ_DISK_MANAGEMENT_NONINTERACTIVE=1 bash "${normalized_script}" kpanel disk-management unknown \
 	>"${test_stdout}" 2>"${test_stderr}"
 entry_rc=$?
 set -e

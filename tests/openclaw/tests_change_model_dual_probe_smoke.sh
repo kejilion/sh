@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SCRIPT="$REPO_ROOT/kejilion.sh"
+SCRIPT="$REPO_ROOT/lib/openclaw.sh"
 WORKDIR="${TMPDIR:-/tmp}/openclaw-change-model-dual-probe-$$"
 mkdir -p "$WORKDIR/home/.openclaw"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}

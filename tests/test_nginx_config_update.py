@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = (ROOT / 'kejilion.sh').read_text(encoding='utf-8')
+SCRIPT = (ROOT / 'lib/nginx_update.sh').read_text(encoding='utf-8') + '\n' + (ROOT / 'lib/ldnmp.sh').read_text(encoding='utf-8')
 BODY = SCRIPT.split("<<'NGINX_CONFIG_UPDATE'\n", 1)[1].split('\nNGINX_CONFIG_UPDATE\n', 1)[0]
 updater = importlib.util.module_from_spec(importlib.util.spec_from_loader('nginx_config_update', loader=None))
 exec(compile(BODY, 'kejilion.sh:nginx_config_update', 'exec'), updater.__dict__)

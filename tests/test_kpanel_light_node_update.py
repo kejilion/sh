@@ -16,7 +16,9 @@ import tempfile
 import time
 import unittest
 
-SOURCE = Path(os.environ.get('SCRIPT_PATH', Path(__file__).resolve().parents[1] / 'kejilion.sh')).read_text()
+_entry_path = Path(os.environ.get('SCRIPT_PATH', Path(__file__).resolve().parents[1] / 'kejilion.sh'))
+_node_mod = Path(__file__).resolve().parents[1] / 'lib' / 'kpanel_node.sh'
+SOURCE = _entry_path.read_text() + ('\n' + _node_mod.read_text() if _node_mod.exists() else '')
 LOCK_TEMPLATE = SOURCE.split("<<'KPANEL_NODE_LIFECYCLE'\n", 1)[1].split('\nKPANEL_NODE_LIFECYCLE\n', 1)[0]
 PROCD_HELPERS = SOURCE.split("<<'KPANEL_NODE_PROCD_HELPERS'\n", 1)[1].split('\nKPANEL_NODE_PROCD_HELPERS\n', 1)[0]
 UPDATER = '#!/bin/bash\n' + LOCK_TEMPLATE + '\n' + PROCD_HELPERS + '\n' + SOURCE.split("<<'KPANEL_NODE_UPDATE'\n", 1)[1].split('\nKPANEL_NODE_UPDATE\n', 1)[0]
@@ -237,8 +239,9 @@ while [ ! -f "$NODE_TEST_ROOT/finish-installer" ]; do sleep 0.02; done
         # Execute the actual lifecycle functions, not a simulated lock caller.
         # Only account creation, service activation and release/network endpoints
         # are fixtures; every filesystem path belongs to this TemporaryDirectory.
-        lifecycle = SOURCE.split('kpanel_node_paths() {', 1)[1].split('\nkpanel_node_dispatch() {', 1)[0]
-        lifecycle = self.isolate_paths('kpanel_node_paths() {' + lifecycle).replace('/run/kejilion-node-ssh', str(self.root / 'ssh-runtime'))
+        templates = 'kpanel_node_procd_helpers_template() {' + SOURCE.split('kpanel_node_procd_helpers_template() {', 1)[1].split('\nlocal_app_config_trusted() {', 1)[0]
+        lifecycle = templates + '\n' + 'kpanel_node_paths() {' + SOURCE.split('kpanel_node_paths() {', 1)[1].split('\nkpanel_node_dispatch() {', 1)[0]
+        lifecycle = self.isolate_paths(lifecycle).replace('/run/kejilion-node-ssh', str(self.root / 'ssh-runtime'))
         wrapper = self.root / 'lifecycle.sh'
         wrapper.write_text(lifecycle + r'''
 kpanel_node_preflight() { KPANEL_NODE_INSTALL_BIN="$(type -P install)"; }
@@ -472,9 +475,10 @@ done
 
     def test_procd_cron_preserves_unrelated_jobs_and_rejects_symlinks(self):
         self.configure_procd()
-        functions = SOURCE.split('kpanel_node_paths() {', 1)[1].split('\nkpanel_node_preflight() {', 1)[0]
+        procd_tpl = 'kpanel_node_procd_helpers_template() {' + SOURCE.split('kpanel_node_procd_helpers_template() {', 1)[1].split('\nkpanel_node_lock_template() {', 1)[0]
+        functions = procd_tpl + '\n' + 'kpanel_node_paths() {' + SOURCE.split('kpanel_node_paths() {', 1)[1].split('\nkpanel_node_preflight() {', 1)[0]
         wrapper = self.root / 'cron-test.sh'
-        wrapper.write_text(self.isolate_paths('kpanel_node_paths() {' + functions) + '\nkpanel_node_paths\nsource <(kpanel_node_procd_helpers_template)\nkpanel_node_procd_cron_write "$1"\n')
+        wrapper.write_text(self.isolate_paths(functions) + '\nkpanel_node_paths\nsource <(kpanel_node_procd_helpers_template)\nkpanel_node_procd_cron_write "$1"\n')
         crontabs = self.root / 'crontabs'
         crontabs.mkdir()
         crontab = crontabs / 'root'

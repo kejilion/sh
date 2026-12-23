@@ -33,12 +33,12 @@ def embedded():
 
 def main():
     block = embedded()
-    for target in (ROOT / 'kejilion.sh', ROOT / 'cn' / 'kejilion.sh'):
-        text = target.read_text(encoding='utf-8')
-        if text.count(BEGIN) != 1 or text.count(END) != 1:
-            raise ValueError(f'expected exactly one generated block in {target}')
-        start, end = text.index(BEGIN), text.index(END) + len(END)
-        target.write_text(text[:start] + block + text[end:], encoding='utf-8', newline='\n')
+    target = ROOT / 'lib' / 'web_site_access.sh'
+    text = target.read_text(encoding='utf-8')
+    if text.count(BEGIN) != 1 or text.count(END) != 1:
+        raise ValueError(f'expected exactly one generated block in {target}')
+    start, end = text.index(BEGIN), text.index(END) + len(END)
+    target.write_text(text[:start] + block + text[end:], encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':

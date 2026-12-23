@@ -4,9 +4,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$(mktemp -d /tmp/kpanel-site-restart-failure.XXXXXXXX)"
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/web"
-sed -n '/^restart_ldnmp() {/,/^}/p' "$root/kejilion.sh" |
+sed -n '/^restart_ldnmp() {/,/^}/p' "$root/lib/ldnmp.sh" |
   sed "s|/home/web|$fixture/web|g" > "$fixture/restart.sh"
-sed -n '/^nginx_web_on() {/,/^}/p' "$root/kejilion.sh" >> "$fixture/restart.sh"
+sed -n '/^nginx_web_on() {/,/^}/p' "$root/lib/ldnmp.sh" >> "$fixture/restart.sh"
 source "$fixture/restart.sh"
 shared_waf_refresh() { if [ -e "$fixture/waf-fail" ]; then touch "$fixture/unsafe"; return 1; fi; }
 kpanel_web_confirm_created_access() {

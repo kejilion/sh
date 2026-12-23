@@ -7,7 +7,7 @@ bash -n "$root/auto_cert_renewal.sh"
 fixture_root="$(mktemp -d)"
 trap 'rm -rf -- "$fixture_root"' EXIT
 # Exercise only the certificate functions, never source the host-management entrypoint.
-sed -n '/^kpanel_web_certificate_renewal_header()/,/^install_ssltls()/p' "$root/kejilion.sh" | sed '$d' > "$fixture_root/functions.sh"
+sed -n '/^kpanel_web_certificate_renewal_header()/,/^install_ssltls()/p' "$root/lib/ldnmp.sh" | sed '$d' > "$fixture_root/functions.sh"
 source "$fixture_root/functions.sh"
 MSYS2_ARG_CONV_EXCL=/CN= openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=example.com -addext subjectAltName=DNS:example.com -keyout "$fixture_root/key.pem" -out "$fixture_root/cert.pem" >/dev/null 2>&1
 kpanel_web_certificate_pair_valid "$fixture_root/cert.pem" "$fixture_root/key.pem" example.com

@@ -14,7 +14,10 @@ import sys
 import tempfile
 import unittest
 
-SOURCE = Path(os.environ.get('SCRIPT_PATH', Path(__file__).resolve().parents[1] / 'kejilion.sh')).read_text()
+_default_node = Path(__file__).resolve().parents[1] / 'lib' / 'kpanel_node.sh'
+SOURCE = Path(os.environ.get('SCRIPT_PATH', _default_node)).read_text()
+if 'kpanel_node_require_platform() {' not in SOURCE and _default_node.exists():
+    SOURCE = SOURCE + '\n' + _default_node.read_text()
 DEPENDENCIES = 'kpanel_node_require_platform() {' + SOURCE.split('kpanel_node_require_platform() {', 1)[1].split('\nkpanel_node_ensure_account() {', 1)[0]
 JOIN = 'kpanel_node_join() {' + SOURCE.split('kpanel_node_join() {', 1)[1].split('\nkpanel_node_status() {', 1)[0]
 COMMANDS = 'bash curl sha256sum mktemp flock stat readlink awk grep sed cmp od tr install ubus jsonfilter logread logger useradd adduser addgroup systemd-sysusers'.split()

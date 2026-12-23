@@ -3,29 +3,31 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 script_path="${KEJILION_SCRIPT_PATH:-${project_root}/kejilion.sh}"
+module_path="${project_root}/lib/kernel_bbr.sh"
 
 bash -n "${script_path}"
+bash -n "${module_path}"
 
 for function_name in \
 	kpanel_bbrv3_status \
 	kpanel_bbrv3_dispatch \
 	bbrv3; do
-	grep -F "${function_name}() {" "${script_path}" >/dev/null
+	grep -F "${function_name}() {" "${module_path}" >/dev/null
 done
 
 grep -F '[ "${KJ_BBRV3_NONINTERACTIVE:-}" = "1" ] ||' "${script_path}" >/dev/null
-grep -F 'KPANEL_BBRV3_PROTOCOL 1' "${script_path}" >/dev/null
-grep -F 'KPANEL_BBRV3_STATUS {' "${script_path}" >/dev/null
-grep -F 'KPANEL_BBRV3_RESULT {' "${script_path}" >/dev/null
-grep -F 'printf '\''%s'\'' "$status_line" | grep -q '\''"rebootRequired":true'\''' "${script_path}" >/dev/null
-grep -F 'kpanel_bbrv3_dispatch "$@"' "${script_path}" >/dev/null
-grep -F '[ "${KJ_BBRV3_NONINTERACTIVE:-}" = "1" ] || server_reboot' "${script_path}" >/dev/null
+grep -F 'KPANEL_BBRV3_PROTOCOL 1' "${module_path}" >/dev/null
+grep -F 'KPANEL_BBRV3_STATUS {' "${module_path}" >/dev/null
+grep -F 'KPANEL_BBRV3_RESULT {' "${module_path}" >/dev/null
+grep -F 'printf '\''%s'\'' "$status_line" | grep -q '\''"rebootRequired":true'\''' "${module_path}" >/dev/null
+grep -F 'kpanel_bbrv3_dispatch "$@"' "${module_path}" >/dev/null
+grep -F '[ "${KJ_BBRV3_NONINTERACTIVE:-}" = "1" ] || server_reboot' "${module_path}" >/dev/null
 
 # The legacy command without the protocol environment must remain interactive.
-grep -F 'send_stats "bbrv3管理"' "${script_path}" >/dev/null
-grep -F '1. 更新BBRv3内核' "${script_path}" >/dev/null
-grep -F '确定继续吗？(Y/N)' "${script_path}" >/dev/null
-grep -F 'bash <(curl -sL jhb.ovh/jb/bbrv3arm.sh)' "${script_path}" >/dev/null
+grep -F 'send_stats "bbrv3管理"' "${module_path}" >/dev/null
+grep -F '1. 更新BBRv3内核' "${module_path}" >/dev/null
+grep -F '确定继续吗？(Y/N)' "${module_path}" >/dev/null
+grep -F 'bash <(curl -sL jhb.ovh/jb/bbrv3arm.sh)' "${module_path}" >/dev/null
 
 status_output="$(
 	KJ_BBRV3_NONINTERACTIVE=1 \

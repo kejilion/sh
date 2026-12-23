@@ -10,13 +10,13 @@ awk '
 	/^check_docker_image_update\(\) \{/ { capture=1 }
 	capture { print }
 	capture && /^}/ { exit }
-' "$script_path" | sed 's/\r$//' >"$tmp_dir/function.sh"
+' "${repo_root}/lib/docker.sh" | sed 's/\r$//' >"$tmp_dir/function.sh"
 awk '
 	/^nginx_config_update\(\) \{/ { capture=1 }
 	capture { print }
 	capture && /^NGINX_CONFIG_UPDATE\r?$/ { heredoc_done=1 }
 	heredoc_done && /^}\r?$/ { exit }
-' "$script_path" | sed 's/\r$//' >>"$tmp_dir/function.sh"
+' "${repo_root}/lib/nginx_update.sh" | sed 's/\r$//' >>"$tmp_dir/function.sh"
 
 mkdir -p "$tmp_dir/bin"
 cat >"$tmp_dir/bin/docker" <<'EOF'

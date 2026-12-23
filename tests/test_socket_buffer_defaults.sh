@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # TCP tuning must leave the socket defaults used by Netlink alone.
-for script in kejilion.sh {cn,en,jp,kr,tw}/kejilion.sh network-optimize.sh; do
+for script in lib/kernel_bbr.sh {en,jp,kr,tw}/kejilion.sh network-optimize.sh; do
     config=$(sed -n '/cat > "\$CONF" << SYSCTL$/,/^SYSCTL$/p' "$script")
     for direction in r w; do
         grep -Fq "net.ipv4.tcp_${direction}mem =" <<< "$config"

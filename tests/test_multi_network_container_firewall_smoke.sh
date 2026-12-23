@@ -87,7 +87,8 @@ test_script() (
 	! grep -q '已阻止IP+端口访问该服务' <<<"${output}"
 )
 
-test_script "${project_root}/kejilion.sh"
-test_script "${project_root}/cn/kejilion.sh"
+test_script "${project_root}/lib/docker.sh"
+bash -n "${project_root}/kejilion.sh"
+bash -n "${project_root}/cn/kejilion.sh"
 
 printf '%s\n' "multi_network_container_firewall=pass"

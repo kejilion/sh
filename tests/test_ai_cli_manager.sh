@@ -358,7 +358,13 @@ ai_cli_main claude-code <<< $'6\n\n0' > "$scratch/menu" && exit 1
 ai_cli_main claude-code <<< 0
 
 # Exercise the actual dispatcher/bootstrap with local downloads and no host effects.
-awk '/^run_ai_cli_manager\(\) \(/ { capture=1 } /^linux_work\(\) \{/ { exit } capture { print }' "$root/kejilion.sh" > "$scratch/dispatcher.sh"
+{
+	printf 'kj_require() { :; }\nkj_builtin_app() { kj_builtin_app_exec "$1"; }\n'
+	awk '/^run_ai_cli_manager\(\) \(/ { capture=1 } capture { print } capture && /^\)$/ { exit }' "$root/lib/app_market.sh"
+	awk '/^kj_app_dispatch_external\(\) \{/ { capture=1 } capture { print } capture && /^}$/ { exit }' "$root/lib/app_market.sh"
+	awk '/^kj_builtin_app_exec\(\) \{/ { capture=1 } capture { print } capture && /^}$/ { exit }' "$root/lib/apps_builtin.sh"
+	awk '/^local_app_config_trusted\(\) \{/ { capture=1 } /^linux_work\(\) \{/ { exit } capture { print }' "$root/kejilion.sh"
+} > "$scratch/dispatcher.sh"
 source "$scratch/dispatcher.sh"
 clear() { :; }
 refresh_apps_catalog() { :; }

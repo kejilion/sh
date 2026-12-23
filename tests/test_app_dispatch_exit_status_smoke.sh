@@ -9,7 +9,14 @@ mkdir -p "$test_root/home/apps"
 
 # Exercise the entire production dispatcher in a child shell without errexit:
 # a failing app must survive the case and protocol checks as its process status.
-awk '/^local_app_config_trusted\(\) \{/ { capture=1 } /^linux_work\(\) \{/ { exit } capture { print }' "$script_path" > "$test_root/dispatcher.sh"
+{
+	printf 'kj_require() { :; }\nkj_builtin_app() { kj_builtin_app_exec "$1"; }\n'
+	awk '/^builtin_docker_setup\(\) \{/ { capture=1 } capture { print } capture && /^}$/ { exit }' "$project_root/lib/app_market.sh"
+	awk '/^kj_app_menu_prompt\(\) \{/ { capture=1 } capture { print } capture && /^}$/ { exit }' "$project_root/lib/app_market.sh"
+	awk '/^kj_app_dispatch_external\(\) \{/ { capture=1 } capture { print } capture && /^}$/ { exit }' "$project_root/lib/app_market.sh"
+	awk '/^kj_builtin_app_exec\(\) \{/ { capture=1 } capture { print } capture && /^}$/ { exit }' "$project_root/lib/apps_builtin.sh"
+	awk '/^local_app_config_trusted\(\) \{/ { capture=1 } /^linux_work\(\) \{/ { exit } capture { print }' "$script_path"
+} > "$test_root/dispatcher.sh"
 test -s "$test_root/dispatcher.sh"
 cat > "$test_root/home/apps/standard.conf" <<'EOF'
 docker_app

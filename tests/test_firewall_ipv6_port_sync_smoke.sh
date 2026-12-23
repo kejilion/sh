@@ -105,10 +105,10 @@ test_contract() {
 	grep -Fq $'\t\t\t\t\t  ip6tables -P INPUT ACCEPT' "${script_path}"
 }
 
+test_script "${project_root}/lib/net_fw_frp.sh"
+test_contract "${project_root}/lib/net_fw_frp.sh"
 for target in kejilion.sh cn/kejilion.sh; do
-	script_path="${project_root}/${target}"
-	test_script "${script_path}"
-	test_contract "${script_path}"
+	bash -n "${project_root}/${target}"
 done
 
 printf '%s\n' "firewall_ipv6_port_sync=pass"

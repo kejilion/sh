@@ -13,13 +13,15 @@ fail() {
 
 adapter_file="${test_root}/adapter.sh"
 {
-	sed 's/\r$//' "${script_path}" | sed -n '/^# KPanel system resource protocol start$/,/^# KPanel system resource protocol end$/p'
-	sed 's/\r$//' "${script_path}" | sed -n '/^# KPanel network operations protocol start$/,/^# KPanel network operations protocol end$/p'
+	printf 'kj_require() { :; }\n'
+	grep -Fx 'KPANEL_NETWORK_OPERATIONS_PROTOCOL_VERSION="1"' "${script_path}"
+	sed 's/\r$//' "${project_root}/lib/kpanel_common.sh"
+	sed 's/\r$//' "${project_root}/lib/kpanel_netops.sh"
 } > "${adapter_file}"
 
-grep -Fqx 'KPANEL_NETWORK_OPERATIONS_PROTOCOL_VERSION="1"' "${adapter_file}" ||
+grep -Fqx 'KPANEL_NETWORK_OPERATIONS_PROTOCOL_VERSION="1"' "${script_path}" ||
 	fail "protocol v1 marker is missing"
-[ "$(grep -Fxc 'KPANEL_NETWORK_OPERATIONS_PROTOCOL_VERSION="1"' "${adapter_file}")" -eq 1 ] ||
+[ "$(grep -Fxc 'KPANEL_NETWORK_OPERATIONS_PROTOCOL_VERSION="1"' "${script_path}")" -eq 1 ] ||
 	fail "protocol v1 marker must be unique"
 
 # shellcheck disable=SC1090

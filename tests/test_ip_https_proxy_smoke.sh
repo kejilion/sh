@@ -10,7 +10,7 @@ for relative in kejilion.sh cn/kejilion.sh; do
   (
     mkdir -p "$fixture/web/conf.d" "$fixture/web/certs" "$fixture/live"
     for name in check_ip_and_get_access_port update_nginx_listen_port install_ssltls kpanel_web_certificate_pair_valid nginx_http_on nginx_web_on; do
-      sed -n "/^$name() {/,/^}/p" "$root/$relative"
+      sed -n "/^$name() {/,/^}/p" "$root/lib/ldnmp.sh"
     done | sed -e "s|/home/web|$fixture/web|g" -e "s|/etc/letsencrypt/live|$fixture/live|g" > "$fixture/functions"
     source "$fixture/functions"
     kpanel_web_http_mode() { [ "${http_mode:-0}" = 1 ]; }

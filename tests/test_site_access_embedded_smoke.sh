@@ -10,7 +10,7 @@ EOF
 printf 'alice:oldhash\n' > "$fixture/web/conf.d/.users"
 config_version="$(sha256sum "$fixture/web/conf.d/example.com.conf" | cut -d' ' -f1)"
 file_version="$(sha256sum "$fixture/web/conf.d/.users" | cut -d' ' -f1)"
-sed -n '/^# BEGIN GENERATED SITE ACCESS ADAPTER$/,/^# END GENERATED SITE ACCESS ADAPTER$/p' "$root/kejilion.sh" |
+sed -n '/^# BEGIN GENERATED SITE ACCESS ADAPTER$/,/^# END GENERATED SITE ACCESS ADAPTER$/p' "$root/lib/web_site_access.sh" |
   sed "s|os.open('/home/web',|os.open('$fixture/web',|" > "$fixture/adapter.sh"
 source "$fixture/adapter.sh"
 printf '{"operation":"update","configName":"example.com.conf","configVersion":"%s","fileVersion":"%s","serverIndex":0,"scope":"location","path":"/admin/","modifier":"","username":"bob","previousUsername":"alice","password":"synthetic-secret"}' "$config_version" "$file_version" > "$fixture/request"

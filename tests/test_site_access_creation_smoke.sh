@@ -23,16 +23,16 @@ EOF
 chmod +x "$fixture/docker"
 printf 'events {} http {}\n' > "$fixture/global.conf"
 export PATH="$fixture:$PATH"
-sed -n '/^# BEGIN GENERATED SITE ACCESS ADAPTER$/,/^# END GENERATED SITE ACCESS ADAPTER$/p' "$root/kejilion.sh" |
+sed -n '/^# BEGIN GENERATED SITE ACCESS ADAPTER$/,/^# END GENERATED SITE ACCESS ADAPTER$/p' "$root/lib/web_site_access.sh" |
   sed -e "s|os.open('/home/web',|os.open('$fixture/web',|" -e "s|/usr/bin/docker|$fixture/docker|g" > "$fixture/adapter.sh"
-sed -n '/^kpanel_web_apply_created_access() {/,/^}/p' "$root/kejilion.sh" |
+sed -n '/^kpanel_web_apply_created_access() {/,/^}/p' "$root/lib/web_site_access.sh" |
   sed -e "s|/var/lib/kejilion-panel/wordpress-jobs/|$fixture/jobs/|g" -e "s|/home/web/conf.d/|$fixture/web/conf.d/|g" > "$fixture/hook.sh"
-sed -n '/^kpanel_web_prepare_config() {/,/^}/p' "$root/kejilion.sh" |
+sed -n '/^kpanel_web_prepare_config() {/,/^}/p' "$root/lib/web_site_access.sh" |
   sed -e "s|/var/lib/kejilion-panel/wordpress-jobs/|$fixture/jobs/|g" -e "s|/home/web/conf.d/|$fixture/web/conf.d/|g" > "$fixture/prepare.sh"
-sed -n '/^kpanel_web_quarantine_created_access() {/,/^}/p' "$root/kejilion.sh" > "$fixture/quarantine.sh"
-sed -n '/^kpanel_web_confirm_created_access() {/,/^}/p' "$root/kejilion.sh" |
+sed -n '/^kpanel_web_quarantine_created_access() {/,/^}/p' "$root/lib/web_site_access.sh" > "$fixture/quarantine.sh"
+sed -n '/^kpanel_web_confirm_created_access() {/,/^}/p' "$root/lib/web_site_access.sh" |
   sed -e "s|/var/lib/kejilion-panel/wordpress-jobs/|$fixture/jobs/|g" -e "s|/home/web/conf.d/|$fixture/web/conf.d/|g" > "$fixture/confirm.sh"
-sed -n '/^nginx_http_on() {/,/^}/p' "$root/kejilion.sh" > "$fixture/http.sh"
+sed -n '/^nginx_http_on() {/,/^}/p' "$root/lib/ldnmp.sh" > "$fixture/http.sh"
 source "$fixture/adapter.sh"
 source "$fixture/hook.sh"
 source "$fixture/prepare.sh"

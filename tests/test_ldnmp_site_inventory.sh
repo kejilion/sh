@@ -5,7 +5,7 @@ fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 export TZ=UTC
 mkdir -p "$fixture/web/conf.d" "$fixture/web/certs"
-sed -n '/^ldnmp_site_config_files() {/,/^ldnmp_web_status() {/p' "$root/kejilion.sh" |
+sed -n '/^ldnmp_site_config_files() {/,/^ldnmp_web_status() {/p' "$root/lib/ldnmp.sh" |
   sed '$d' | sed "s|/home/web|$fixture/web|g" > "$fixture/functions"
 source "$fixture/functions"
 [ "$(ldnmp_site_count)" = 0 ]
@@ -115,7 +115,7 @@ grep -Fx $'http://explicit-http.example:8080\t-' "$fixture/inherited"
 
 # Exercise both existing menu surfaces with read-only stubs and exit selection 0.
 for name in ldnmp_web_status ldnmp_tato; do
-  sed -n "/^$name() {/,/^}/p" "$root/kejilion.sh" |
+  sed -n "/^$name() {/,/^}/p" "$root/lib/ldnmp.sh" |
     sed "s|/home/web|$fixture/web|g" >> "$fixture/menus"
 done
 source "$fixture/menus"

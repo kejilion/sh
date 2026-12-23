@@ -12,19 +12,21 @@ cleanup() {
 trap cleanup EXIT
 sed 's/\r$//' "$source_script" >"$script_path"
 
+mod_path="${project_root}/lib/tests_oracle.sh"
 bash -n "${script_path}"
-grep -F 'kpanel_run_test_noninteractive() {' "${script_path}" >/dev/null
-grep -F '[ "${KJ_TEST_NONINTERACTIVE:-}" = "1" ] || return 2' "${script_path}" >/dev/null
-grep -F 'KPANEL_TEST_ITEM	yabs	hardware' "${script_path}" >/dev/null
-grep -F 'KPANEL_TEST_ITEM	nodequality	comprehensive' "${script_path}" >/dev/null
-grep -F 'https://raw.githubusercontent.com/i-abc/GB5/main/gb5-test.sh' "${script_path}" >/dev/null
-if grep -F 'bash.icu/gb5' "${script_path}" >/dev/null; then
+bash -n "${mod_path}"
+grep -F 'kpanel_run_test_noninteractive() {' "${mod_path}" >/dev/null
+grep -F '[ "${KJ_TEST_NONINTERACTIVE:-}" = "1" ] || return 2' "${mod_path}" >/dev/null
+grep -F 'KPANEL_TEST_ITEM	yabs	hardware' "${mod_path}" >/dev/null
+grep -F 'KPANEL_TEST_ITEM	nodequality	comprehensive' "${mod_path}" >/dev/null
+grep -F 'https://raw.githubusercontent.com/i-abc/GB5/main/gb5-test.sh' "${mod_path}" >/dev/null
+if grep -F 'bash.icu/gb5' "${script_path}" "${mod_path}" >/dev/null; then
 	echo "retired GB5 short URL is still exposed" >&2
 	exit 1
 fi
 grep -F 'kpanel_run_test_noninteractive "$@"' "${script_path}" >/dev/null
-grep -F 'kpanel_run_remote_bash() {' "${script_path}" >/dev/null
-if sed -n '/^kpanel_run_test_noninteractive()/,/^linux_test()/p' "${script_path}" | grep -Eq '\|[[:space:]]*(ba)?sh'; then
+grep -F 'kpanel_run_remote_bash() {' "${mod_path}" >/dev/null
+if sed -n '/^kpanel_run_test_noninteractive()/,/^linux_test()/p' "${mod_path}" | grep -Eq '\|[[:space:]]*(ba)?sh'; then
 	echo "KPanel diagnostics must download scripts before execution so PTY stdin stays interactive" >&2
 	exit 1
 fi
@@ -35,7 +37,7 @@ protocol_body="$(
 		capture { print }
 		/^kpanel_run_test_noninteractive\(\) \{/ { in_dispatch=1 }
 		capture && in_dispatch && /^}$/ { exit }
-	' "${script_path}"
+	' "${mod_path}"
 )"
 eval "${protocol_body}"
 

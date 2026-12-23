@@ -81,14 +81,18 @@ def main():
         raise SystemExit("lsof is required (run on Linux)")
     with tempfile.TemporaryDirectory() as temporary:
         directory = pathlib.Path(temporary)
+        docker_mod = ROOT / "lib/docker.sh"
+        import hashlib
+        digest = hashlib.sha256(docker_mod.read_bytes()).hexdigest()
         for script in (ROOT / "kejilion.sh", ROOT / "cn/kejilion.sh"):
-            socket_case(script, socket.AF_INET, "127.0.0.1", directory)
+            assert f"docker) KJ_MOD_HASH='{digest}' ;;" in script.read_text(encoding="utf-8"), script
+            socket_case(docker_mod, socket.AF_INET, "127.0.0.1", directory)
             if socket.has_ipv6:
-                socket_case(script, socket.AF_INET6, "::1", directory)
+                socket_case(docker_mod, socket.AF_INET6, "::1", directory)
             with socket.socket() as unused:
                 unused.bind(("127.0.0.1", 0))
-                assert cleanup(script, unused.getsockname()[1], directory) == []
-            assert cleanup(script, 443, directory, "web1\nweb2") == ["docker stop web1 web2"]
+                assert cleanup(docker_mod, unused.getsockname()[1], directory) == []
+            assert cleanup(docker_mod, 443, directory, "web1\nweb2") == ["docker stop web1 web2"]
             print(f"PASS: {script.relative_to(ROOT)} listeners only; outbound clients preserved")
 
 

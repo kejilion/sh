@@ -20,9 +20,9 @@ printf 'input:%s arg:%s\n' "$answer" "$2"
 exit "$3"
 EOF
 
-for script in "$root/kejilion.sh" "$root"/{cn,en,tw,jp,kr,ir,ru}/kejilion.sh; do
+for script in "$root/lib/core.sh" "$root"/{en,tw,jp,kr,ir,ru}/kejilion.sh; do
 	bash -n "$script"
-	awk '/^linuxmirrors_run_script\(\)/ { capture=1 } /^# Armbian can identify/ { capture=0 } capture { print }' "$script" > "$tmp/functions"
+	awk '/^linuxmirrors_run_script\(\)/ { capture=1 } /^is_armbian_system\(\)|^# Armbian can identify/ { capture=0 } capture { print }' "$script" > "$tmp/functions"
 	. "$tmp/functions"
 	printf 'hello\n' | linuxmirrors_run_script "$tmp/upstream" abc 'two words' 0 > "$tmp/out"
 	grep -Fxq 'ascii:abc' "$tmp/out"
@@ -49,7 +49,7 @@ done
 
 # KPanel verifies the original download before invoking the same compatibility
 # wrapper. Exercise that call without changing a machine's package sources.
-awk '/^kpanel_system_tuning_switch_mirror\(\)/ { capture=1 } capture { print } capture && /^}/ { exit }' "$root/kejilion.sh" > "$tmp/kpanel-function"
+awk '/^kpanel_system_tuning_switch_mirror\(\)/ { capture=1 } capture { print } capture && /^}/ { exit }' "$root/lib/kpanel_tuning.sh" > "$tmp/kpanel-function"
 . "$tmp/kpanel-function"
 cat > "$tmp/kpanel-upstream" <<'EOF'
 #!/bin/bash

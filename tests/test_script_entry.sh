@@ -4,11 +4,12 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-export HOME="$tmp/home" PATH="$tmp/bin:$PATH" TERM=xterm
-mkdir -p "$HOME" "$tmp/bin" "$tmp/local" "$tmp/work"
+export HOME="$tmp/home" PATH="$tmp/bin:$PATH" TERM=xterm KJ_CACHE_DIR="$tmp/cache"
+mkdir -p "$HOME" "$tmp/bin" "$tmp/local" "$tmp/work" "$tmp/cache"
 cd "$tmp/work"
 entry="$tmp/local/k"
 script="$HOME/kejilion.sh"
+cp -a "$root/lib" "$HOME/lib"
 sed -e "s|/usr/local/bin/|$tmp/local/|g; s|/usr/bin/k|$tmp/bin/k|g" \
 	-e 's/(( EUID == 0 ))/(( 1 ))/g; s/^ENABLE_STATS="true"$/ENABLE_STATS="false"/; s/\[ "$EUID" -ne 0 \]/false/g' \
 	"$root/kejilion.sh" > "$script"
@@ -17,9 +18,19 @@ printf 'alias k=old\nalias keep=true\n' > "$HOME/.bashrc"
 cat > "$tmp/bin/curl" <<'EOF'
 #!/bin/bash
 set -eu
-case "${!#}" in
+url="${!#}"
+case "$url" in
 	https://ipinfo.io/country) echo CN; exit 0 ;;
 	*/kejilion_sh_log.txt) exit 0 ;;
+	*/lib/*.sh)
+		[[ -n ${SERVE_LIB_DIR:-} ]] || exit 22
+		out=""
+		while (( $# > 0 )); do
+			if [[ $1 == -o ]]; then out="$2"; shift 2; else shift; fi
+		done
+		cp -- "$SERVE_LIB_DIR/${url##*/}" "$out"
+		exit 0
+		;;
 esac
 [[ $1 == -fsS && $4 == -o ]] || exit 99
 echo "$6" > "$HOME/url"
@@ -33,6 +44,9 @@ cmp "$script" "$entry"
 [[ -x $entry && ! -L $entry && $(readlink "$tmp/bin/k") == "$entry" ]]
 [[ $(cat "$HOME/.bashrc") == 'alias keep=true' ]]
 grep -Fxq 'permission_granted="true"' "$entry"
+# Local install populates the content-addressed module cache so removing $HOME/lib stays 100% offline-capable.
+rm -rf -- "$HOME/lib"
+[[ $(ls "$tmp/cache"/*.sh | wc -l) -ge 21 ]]
 ln -s "$entry" "$tmp/bin/shortcut"
 before=$(stat -c '%i:%y' "$entry" "$script" "$HOME/.bashrc")
 "$tmp/bin/shortcut" -h > "$tmp/quick"
@@ -145,4 +159,22 @@ org='ChinaNet' ip_address
 curl() { return 28; }
 ip_address
 [[ -z $public_ip && -z $ipv4_address && -z $ipv6_address && -z $isp_info ]]
+
+# Verify SHA-256 tamper rejection and online self-healing cache recovery for missing modules.
+rm -f -- "$tmp/bin/mv"
+rm -rf -- "$tmp/cache" && mkdir -p "$tmp/cache"
+# Tampered module must be rejected even when placed at the expected cache path.
+tamper_hash=$(sha256sum < "$root/lib/kpanel_common.sh"); tamper_hash=${tamper_hash%% *}
+printf '#!/bin/bash\necho TAMPERED\n' > "$tmp/cache/kpanel_common.${tamper_hash:0:12}.sh"
+chmod 644 "$tmp/cache/kpanel_common.${tamper_hash:0:12}.sh"
+if KJ_NETWORK_OPERATIONS_NONINTERACTIVE=1 "$entry" kpanel network-operations port-usage list > "$tmp/tamper.out" 2>&1; then
+	exit 1
+fi
+! grep -Fq TAMPERED "$tmp/tamper.out"
+# Online self-healing recovers missing/tampered modules when curl serves verified bytes, then caches them offline.
+SERVE_LIB_DIR="$root/lib" "$entry" --kejilion-sync-modules default
+[[ $(ls "$tmp/cache"/*.sh | wc -l) -ge 21 ]]
+# Subsequent offline execution works without SERVE_LIB_DIR.
+timeout 5 "$entry" <<< $'17\n0' > "$tmp/offline-after-sync"
+grep -Fxq kpanel-entered "$tmp/offline-after-sync"
 echo 'script entry, network and update checks passed'

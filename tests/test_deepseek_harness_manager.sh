@@ -26,9 +26,13 @@ export PATH="${temporary_dir}/bin:${PATH}"
 mkdir -p "${temporary_dir}/bin" "$DSH_HOME" "$DEEPSEEK_HARNESS_WEB_CONF_DIR" "$DEEPSEEK_HARNESS_WEB_CERT_DIR"
 
 catalog_entry='115. ${color115}Hermes机器人管理工具${gl_huang}★${gl_bai}               ${gl_kjlan}116. ${color116}DeepSeek Harness管理工具${gl_huang}★${gl_bai}'
+if ! grep -Fq "$catalog_entry" "${project_root}/lib/app_market.sh"; then
+	echo "FAIL: DeepSeek Harness catalog description or alignment is incorrect in ${project_root}/lib/app_market.sh" >&2
+	exit 1
+fi
 for catalog_file in "${project_root}/kejilion.sh" "${project_root}/cn/kejilion.sh"; do
-	if ! grep -Fq "$catalog_entry" "$catalog_file"; then
-		echo "FAIL: DeepSeek Harness catalog description or alignment is incorrect in ${catalog_file}" >&2
+	if ! grep -Fq '116|deepseek-harness|DeepSeek-Harness|dsh)' "$catalog_file"; then
+		echo "FAIL: DeepSeek Harness selector is missing in ${catalog_file}" >&2
 		exit 1
 	fi
 done

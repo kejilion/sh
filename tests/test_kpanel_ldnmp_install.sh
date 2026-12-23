@@ -5,7 +5,8 @@ project_root="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 # Extract only the installer wrapper; never source the executable host script.
 for script_path in "$project_root/kejilion.sh" "$project_root/cn/kejilion.sh"; do
-	eval "$(sed -n '/^ldnmp_environment_install() {/,/^}$/p' "$script_path")"
+	bash -n "$script_path"
+	eval "$(sed -n '/^ldnmp_environment_install() {/,/^}$/p' "$project_root/lib/ldnmp.sh")"
 
 	kpanel_ldnmp_event() { :; }
 	ldnmp_install_all() { return "$install_rc"; }

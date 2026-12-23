@@ -5,7 +5,7 @@ fixture="$(mktemp -d /tmp/kpanel-site-wordpress-reload.XXXXXXXX)"
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/web/conf.d" "$fixture/web/html" "$fixture/jobs"
 for name in kpanel_web_quarantine_created_access kpanel_web_confirm_created_access ldnmp_wp; do
-  sed -n "/^$name() {/,/^}/p" "$root/kejilion.sh" |
+  sed -n "/^$name() {/,/^}/p" "$root/lib/web_site_access.sh" "$root/lib/ldnmp.sh" |
     sed -e "s|/home/web/|$fixture/web/|g" -e "s|/var/lib/kejilion-panel/wordpress-jobs/|$fixture/jobs/|g" >> "$fixture/functions.sh"
 done
 source "$fixture/functions.sh"

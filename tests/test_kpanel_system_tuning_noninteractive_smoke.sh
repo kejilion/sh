@@ -15,14 +15,18 @@ grep -Fqx 'KPANEL_SYSTEM_TUNING_MIRROR_COMMIT="649e948763042e485e411be540d21c32c
 grep -Fqx 'KPANEL_SYSTEM_TUNING_MIRROR_SHA256="2e3b78a460f10ef291f30e3cbf3d3b28a9521d6615364f11b36e4a70ec97d18d"' "$script_path"
 grep -Fqx 'KPANEL_SYSTEM_TUNING_NETWORK_COMMIT="e9c3078eb516b05f9df6d2a9294cf3b226ca02bd"' "$script_path"
 grep -Fqx 'KPANEL_SYSTEM_TUNING_NETWORK_SHA256="94f86598805b7a8155f444f35a446df4657985ef81b25f96f7799aa465033bbb"' "$script_path"
-grep -F '[ "${KJ_SYSTEM_TUNING_NONINTERACTIVE:-}" = 1 ] ||' "$script_path" >/dev/null
+grep -F '[ "${KJ_SYSTEM_TUNING_NONINTERACTIVE:-}" = 1 ] ||' "${project_root}/lib/kpanel_tuning.sh" >/dev/null
 grep -F 'kpanel_system_tuning_dispatch "$@"' "$script_path" >/dev/null
 
-functions="$(awk '
-	/^KPANEL_SYSTEM_TUNING_PROTOCOL_VERSION=/ { capture=1 }
-	/^f2b_sshd\(\) \{/ { exit }
-	capture { print }
-' "$script_path")"
+functions="$(
+	grep -E '^KPANEL_SYSTEM_TUNING_' "$script_path"
+	awk '
+		/^kpanel_system_tuning_error\(\) \{/ { capture=1 }
+		/^kpanel_system_tuning_dispatch\(\) \{/ { in_disp=1 }
+		capture { print }
+		capture && in_disp && /^}$/ { exit }
+	' "${project_root}/lib/kpanel_tuning.sh"
+)"
 eval "$functions"
 
 kpanel_system_resource_zero_version() { printf '%064d\n' 0; }

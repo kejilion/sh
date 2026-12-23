@@ -4,10 +4,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/web/html" "$fixture/web/conf.d"
-sed -n -e '/^ldnmp_fastadmin() (/,/^)/p' \
-  -e '/^kpanel_web_prepare_config() {/,/^}/p' \
-  -e '/^kpanel_web_reload_site() {/,/^}/p' "$root/kejilion.sh" |
-  sed "s|/home/web|$fixture/web|g" > "$fixture/functions"
+{
+  sed -n -e '/^ldnmp_fastadmin() (/,/^)/p' "$root/lib/ldnmp.sh"
+  sed -n -e '/^kpanel_web_prepare_config() {/,/^}/p' \
+    -e '/^kpanel_web_reload_site() {/,/^}/p' "$root/lib/web_site_access.sh"
+} | sed "s|/home/web|$fixture/web|g" > "$fixture/functions"
 source "$fixture/functions"
 gh_proxy=""
 add_yuming() { yuming=admin.example.com; }
@@ -77,5 +78,5 @@ http_mode=1 KJ_WEB_HTTP_PORT=8088 ldnmp_fastadmin > "$fixture/http"
 grep -F 'http://admin.example.com:8088/install.php' "$fixture/http"
 # Both native entry points and the KPanel HTTP/document-root paths must dispatch menu 10.
 grep -F 'kpanel_run_web_recipe_cli 10 "$@"' "$root/kejilion.sh"
-grep -F 'fastadmin) selector=10' "$root/kejilion.sh"
+grep -F 'fastadmin) selector=10' "$root/lib/ldnmp.sh"
 printf 'fastadmin_php74_download_failure_rollback_dispatch=pass\n'

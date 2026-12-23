@@ -14,15 +14,16 @@ fail() {
 normalized="${temporary}/kejilion.sh"
 adapter="${temporary}/adapter.sh"
 tr -d '\r' < "${script_path}" > "${normalized}"
-awk '
-	/^# KPanel account management protocol start$/ { capture=1; next }
-	/^# KPanel account management protocol end$/ { capture=0 }
-	capture { print }
-' "${normalized}" > "${adapter}"
+{
+	grep -Fx 'KPANEL_ACCOUNT_MANAGEMENT_PROTOCOL_VERSION="1"' "${normalized}"
+	printf 'kj_require() { :; }\n'
+	tr -d '\r' < "${project_root}/lib/kpanel_common.sh"
+	tr -d '\r' < "${project_root}/lib/kpanel_account.sh"
+} > "${adapter}"
 
 [ -s "${adapter}" ] || fail "adapter block was not found"
-grep -Fqx 'KPANEL_ACCOUNT_MANAGEMENT_PROTOCOL_VERSION="1"' "${adapter}" || fail "protocol v1 marker is missing"
-[ "$(grep -Fxc 'KPANEL_ACCOUNT_MANAGEMENT_PROTOCOL_VERSION="1"' "${adapter}")" -eq 1 ] || fail "protocol marker is not unique"
+grep -Fqx 'KPANEL_ACCOUNT_MANAGEMENT_PROTOCOL_VERSION="1"' "${normalized}" || fail "protocol v1 marker is missing"
+[ "$(grep -Fxc 'KPANEL_ACCOUNT_MANAGEMENT_PROTOCOL_VERSION="1"' "${normalized}")" -eq 1 ] || fail "protocol marker is not unique"
 grep -F '[ "${KJ_ACCOUNT_MANAGEMENT_NONINTERACTIVE:-}" = "1" ] ||' "${normalized}" >/dev/null || fail "startup guard is missing"
 grep -F 'kpanel_account_dispatch "$@"' "${normalized}" >/dev/null || fail "CLI dispatch is missing"
 grep -F -- '--secret-stdin' "${adapter}" >/dev/null || fail "bounded stdin marker is missing"

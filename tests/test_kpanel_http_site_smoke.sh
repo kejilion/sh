@@ -7,9 +7,12 @@ bash -n "$root/kejilion.sh"
 bash -n "$root/cn/kejilion.sh"
 sed 's/^canshu="CN"$/canshu="default"/' "$root/cn/kejilion.sh" | cmp - "$root/kejilion.sh"
 mkdir -p "$fixture/web/conf.d" "$fixture/web/html" "$fixture/locks"
-sed -n '/^KPANEL_WEB_HTTP_PROTOCOL_VERSION=/,/^KPANEL_WEB_REDIRECT_PROTOCOL_VERSION=/p' "$root/kejilion.sh" > "$fixture/functions"
+{
+  grep -Fx 'KPANEL_WEB_HTTP_PROTOCOL_VERSION="1"' "$root/kejilion.sh"
+  sed -n '/^kpanel_web_http_mode() {/,/^kpanel_web_redirect_target_valid() {/p' "$root/lib/ldnmp.sh" | sed '$d'
+} > "$fixture/functions"
 for name in shared_waf_refresh kpanel_web_apply_created_access kpanel_web_quarantine_created_access kpanel_web_confirm_created_access kpanel_web_reload_site nginx_http_on install_ssltls certs_status check_ip_and_get_access_port nginx_web_on; do
-  sed -n "/^$name() {/,/^}/p" "$root/kejilion.sh" >> "$fixture/functions"
+  sed -n "/^$name() {/,/^}/p" "$root/lib/web_waf.sh" "$root/lib/web_site_access.sh" "$root/lib/ldnmp.sh" >> "$fixture/functions"
 done
 sed -e "s|/home/web|$fixture/web|g" -e "s|/run/lock|$fixture/locks|g" "$fixture/functions" > "$fixture/isolated"
 source "$fixture/isolated"

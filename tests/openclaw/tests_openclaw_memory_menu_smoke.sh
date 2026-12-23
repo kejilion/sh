@@ -2,7 +2,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SCRIPT="$REPO_ROOT/kejilion.sh"
+if [[ -f "$REPO_ROOT/lib/openclaw.sh" ]]; then
+  SCRIPT="$REPO_ROOT/lib/openclaw.sh"
+else
+  SCRIPT="$REPO_ROOT/../lib/openclaw.sh"
+fi
 WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin" "$WORKDIR/home/.openclaw/workspace/memory"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}

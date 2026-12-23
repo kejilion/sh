@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$REPO_DIR/kejilion.sh"
+SCRIPT="$REPO_DIR/lib/openclaw.sh"
 WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin" "$WORKDIR/home/.openclaw"
 trap 'rm -rf "$WORKDIR"' EXIT

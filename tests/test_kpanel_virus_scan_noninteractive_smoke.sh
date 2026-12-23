@@ -15,7 +15,14 @@ grep -Fqx 'KPANEL_VIRUS_SCAN_PROTOCOL_VERSION="1"' "$script_path" || fail "proto
 grep -F '[ "${KJ_VIRUS_SCAN_NONINTERACTIVE:-}" = "1" ] ||' "$script_path" >/dev/null || fail "startup guard is missing"
 grep -F 'kpanel_virus_scan_dispatch "$@"' "$script_path" >/dev/null || fail "dispatcher is not wired"
 
-sed -n '/^KPANEL_VIRUS_SCAN_PROTOCOL_VERSION=/,/^clamav_scan() {/p' "$script_path" | sed '$d' > "$temporary/functions.sh"
+{
+	grep -Fx 'KPANEL_VIRUS_SCAN_PROTOCOL_VERSION="1"' "$script_path"
+	awk '
+		/^kpanel_virus_scan_emit\(\) \{/ { capture=1 }
+		/^clamav_scan\(\) \{/ { exit }
+		capture { print }
+	' "$root/lib/kpanel_tuning.sh"
+} > "$temporary/functions.sh"
 # shellcheck disable=SC1090
 source "$temporary/functions.sh"
 

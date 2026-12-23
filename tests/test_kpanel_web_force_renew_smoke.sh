@@ -13,11 +13,11 @@ fixture_root="$(mktemp -d)"
 trap 'rm -rf -- "$fixture_root"' EXIT
 # Reuse the actual renewal compatibility check, with only its installed path
 # redirected. Never inspect or rewrite the host's renewal job.
-sed -n '/^kpanel_web_certificate_renewal_header()/,/^kpanel_web_certificate_pair_valid()/p' "$root/kejilion.sh" |
+sed -n '/^kpanel_web_certificate_renewal_header()/,/^kpanel_web_certificate_pair_valid()/p' "$root/lib/ldnmp.sh" |
 	sed -e '$d' -e "s|~root/auto_cert_renewal.sh|$fixture_root/auto_cert_renewal.sh|g" > "$fixture_root/migration.sh"
 source "$fixture_root/migration.sh"
 # Exercise only the certificate functions, never source the host-management entrypoint.
-sed -n '/^kpanel_web_certificate_pair_valid()/,/^kpanel_web_certificate_available()/p;/^kpanel_web_force_renew_certificate()/,/^install_ssltls()/p' "$root/kejilion.sh" |
+sed -n '/^kpanel_web_certificate_pair_valid()/,/^kpanel_web_certificate_available()/p;/^kpanel_web_force_renew_certificate()/,/^install_ssltls()/p' "$root/lib/ldnmp.sh" |
 	sed -e '/^kpanel_web_certificate_available()/d' -e '/^install_ssltls()/d' \
 		-e "s|/home/web|$fixture_root/web|g" -e "s|/etc/letsencrypt|$fixture_root/letsencrypt|g" -e "s|^\t\[ -d \"\$path\" \]|\t[ -d \"\$path\" ]|" > "$fixture_root/functions.sh"
 # The fixture web root lives outside /home, so only the /home guard needs a stand-in.

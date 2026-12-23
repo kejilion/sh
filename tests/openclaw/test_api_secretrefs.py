@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / 'kejilion.sh'
+SCRIPT = Path(__file__).resolve().parents[2] / 'lib' / 'openclaw.sh'
 if len(sys.argv) > 1 and sys.argv[1].endswith('.sh'):
     SCRIPT = Path(sys.argv.pop(1)).resolve()
 SOURCE = SCRIPT.read_text(encoding='utf-8')

@@ -6,8 +6,9 @@ fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 
 for script_path in "$project_root/kejilion.sh" "$project_root/cn/kejilion.sh"; do
+	bash -n "$script_path"
 	# Remap the fixed state directories to an isolated fixture; do not touch host state.
-	eval "$(sed -n '/^kpanel_ldnmp_escape() {/,/^}$/p; /^kpanel_ldnmp_result() {/,/^}$/p' "$script_path" |
+	eval "$(sed -n '/^kpanel_ldnmp_escape() {/,/^}$/p; /^kpanel_ldnmp_result() {/,/^}$/p' "$project_root/lib/ldnmp.sh" |
 		sed -e "s|/var/lib/kejilion-panel/environment-jobs/|$fixture/legacy/|g" \
 			-e "s|/home/docker/kpanel/data/agent/environment-jobs/|$fixture/app/|g")"
 	mkdir -p "$fixture/legacy" "$fixture/app" "$fixture/outside"

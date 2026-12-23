@@ -3,9 +3,10 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scripts=(
-	"${project_root}/kejilion.sh"
-	"${project_root}/cn/kejilion.sh"
+	"${project_root}/lib/ldnmp.sh"
 )
+bash -n "${project_root}/kejilion.sh"
+bash -n "${project_root}/cn/kejilion.sh"
 
 extract_function() {
 	local function_name="$1"
@@ -109,13 +110,10 @@ PHP
 	rm -rf -- "${test_root}"
 done
 
-for function_name in ldnmp_site_domain_is_safe prepare_ldnmp_site_root normalize_ldnmp_site_permissions patch_wp_optimization; do
-	cmp \
-		<(extract_function "${function_name}" "${scripts[0]}") \
-		<(extract_function "${function_name}" "${scripts[1]}")
-done
+ldnmp_sha_main="$(grep -E '^[[:space:]]*ldnmp\) KJ_MOD_HASH=' "${project_root}/kejilion.sh")"
+ldnmp_sha_cn="$(grep -E '^[[:space:]]*ldnmp\) KJ_MOD_HASH=' "${project_root}/cn/kejilion.sh")"
+[ -n "${ldnmp_sha_main}" ] && [ "${ldnmp_sha_main}" = "${ldnmp_sha_cn}" ]
 
 grep -F 'chmod 0640 "/home/web/html/$yuming/wordpress/wp-config.php" || return 1' "${scripts[0]}" >/dev/null
-grep -F 'chmod 0640 "/home/web/html/$yuming/wordpress/wp-config.php" || return 1' "${scripts[1]}" >/dev/null
 
 printf '%s\n' "LDNMP site permission smoke tests passed"

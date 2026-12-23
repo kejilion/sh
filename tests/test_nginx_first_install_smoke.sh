@@ -5,12 +5,16 @@ fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 payload="$root/tests/fixtures/nginx-update/bdb8cc42fb123b09b02dc5940d2596354efebb87/nginx10.conf"
 
-for relative in kejilion.sh cn/kejilion.sh en/kejilion.sh tw/kejilion.sh jp/kejilion.sh kr/kejilion.sh ir/kejilion.sh ru/kejilion.sh; do
+for relative in lib/ldnmp.sh en/kejilion.sh tw/kejilion.sh jp/kejilion.sh kr/kejilion.sh ir/kejilion.sh ru/kejilion.sh; do
   (
-    web="$fixture/${relative%kejilion.sh}web"
+    web="$fixture/${relative%.sh}-web"
     mkdir -p "$web"
     for name in install nginx_template_install install_ldnmp_conf nginx_install_all ldnmp_install_all; do
-      sed -n "/^$name() {/,/^}/p" "$root/$relative"
+      if [ "$relative" = lib/ldnmp.sh ] && [ "$name" = install ]; then
+        sed -n "/^$name() {/,/^}/p" "$root/lib/core.sh"
+      else
+        sed -n "/^$name() {/,/^}/p" "$root/$relative"
+      fi
     done | sed "s|/home/web|$web|g; s|cd /home |cd $web/.. |g" > "$fixture/functions"
     source "$fixture/functions"
     # Keep the real package helper in scope, but never permit package/network work.
