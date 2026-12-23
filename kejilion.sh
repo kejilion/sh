@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.25"
+sh_v="4.5.26"
 
 
 gl_hui='\e[37m'
@@ -1854,7 +1854,7 @@ UserLicenseAgreement() {
 
 
 	if [ "$user_input" = "y" ] || [ "$user_input" = "Y" ]; then
-		permission_granted=true
+		permission_granted="true"
 		send_stats "许可同意"
 	else
 		send_stats "许可拒绝"
@@ -1863,9 +1863,27 @@ UserLicenseAgreement() {
 	fi
 }
 
+kejilion_restore_preferences() {
+	if [[ $canshu == default ]]; then
+		if kejilion_saved_setting 'canshu="V6"'; then
+			canshu="V6"
+		elif [[ ${BASH_SOURCE[0]:-} -ef /usr/local/bin/k ]] && kejilion_saved_setting 'canshu="CN"'; then
+			canshu="CN"
+		fi
+		quanju_canshu
+	fi
+	if kejilion_saved_setting 'ENABLE_STATS="false"'; then ENABLE_STATS="false"; fi
+	if [[ $permission_granted == true ]] || kejilion_saved_setting 'permission_granted="true"'; then
+		permission_granted="true"
+	else
+		UserLicenseAgreement
+	fi
+}
+
 CheckFirstRun_false() {
 	if grep -qxF 'permission_granted="false"' /usr/local/bin/k 2>/dev/null; then
-		UserLicenseAgreement
+		# 旧版定时更新可能只保留了 .bak 中的设置。
+		kejilion_restore_preferences
 		kejilion_install_script /usr/local/bin/k || echo "无法保存许可设置" >&2
 	fi
 }
@@ -1880,13 +1898,7 @@ if ! kpanel_protocol_active; then
 	if [[ ${BASH_SOURCE[0]:-} -ef /usr/local/bin/k ]]; then
 		[[ $permission_granted == true ]] || CheckFirstRun_false
 	elif [[ ${BASH_SOURCE[0]:-} == "$0" ]]; then
-		if [[ $canshu == default ]] && kejilion_saved_setting 'canshu="V6"'; then canshu=V6; quanju_canshu; fi
-		if kejilion_saved_setting 'ENABLE_STATS="false"'; then ENABLE_STATS=false; fi
-		if [[ $permission_granted == true ]] || kejilion_saved_setting 'permission_granted="true"'; then
-			permission_granted=true
-		else
-			UserLicenseAgreement
-		fi
+		kejilion_restore_preferences
 		# 进程替换或管道没有可复制的源文件，不能从工作目录猜测安装来源。
 		if [[ ${0##*/} == kejilion.sh && -f $0 ]]; then
 			kejilion_install_script "$0" || echo "无法安装快捷命令，请检查脚本和目录权限" >&2
@@ -36080,10 +36092,10 @@ EOF
 			  read -e -p "请输入你的选择: " sub_choice
 			  case $sub_choice in
 				  1|2)
-					  if [[ $sub_choice == 1 ]]; then ENABLE_STATS=true; else ENABLE_STATS=false; fi
+					  if [[ $sub_choice == 1 ]]; then ENABLE_STATS="true"; else ENABLE_STATS="false"; fi
 					  if ! sed -i "s/^ENABLE_STATS=\"\(true\|false\)\"$/ENABLE_STATS=\"$ENABLE_STATS\"/" /usr/local/bin/k ~/kejilion.sh; then
 						  echo "保存采集设置失败，请检查文件权限" >&2
-						  ENABLE_STATS=false
+						  ENABLE_STATS="false"
 					  elif [[ $ENABLE_STATS == true ]]; then
 						  echo "已开启采集"
 						  send_stats "隐私与安全已开启采集"

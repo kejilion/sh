@@ -42,6 +42,19 @@ grep -Fq 'KPanel Web管理面板' "$tmp/menu"
 timeout 5 "$entry" </dev/null > /dev/null
 [[ $before == "$(stat -c '%i:%y' "$entry" "$script" "$HOME/.bashrc")" ]]
 
+# Old cron jobs may leave only the backup with the accepted license and opt-out.
+for region in CN V6; do
+	sed "s/^canshu=\".*\"$/canshu=\"$region\"/" "$script" > "$script.bak"
+	chmod 700 "$script.bak"
+	sed -i -e 's/^canshu=".*"$/canshu="default"/' -e 's/^permission_granted="true"$/permission_granted="false"/' \
+		-e 's/^ENABLE_STATS="false"$/ENABLE_STATS="true"/' "$entry" "$script"
+	timeout 5 "$entry" --help </dev/null > "$tmp/migrated"
+	grep -Fq 'k app kpanel' "$tmp/migrated"
+	cmp "$script.bak" "$entry"
+	cmp "$script" "$entry"
+done
+rm -- "$script.bak"
+
 mkdir -p "$HOME/apps/.git"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/git"
 chmod +x "$tmp/bin/git"
