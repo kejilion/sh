@@ -174,7 +174,7 @@ kj_mod_sha256() {
 		net_fw_frp) KJ_MOD_HASH='ebc3bd52dd92417e5ca9c4134b7086aa8ee0004a62d91aefc5c73f2860f30aa6' ;;
 		nginx_update) KJ_MOD_HASH='d27fc0dd5a41033d132a297ca4950fe663958836af7a8c3ea082c893bc625eda' ;;
 		openclaw) KJ_MOD_HASH='200cd4b0ff51af9c9f84f86b416c4e20e348362869e196302ae4463b377cd9ae' ;;
-		sys_menus) KJ_MOD_HASH='e3ea9f8e98adb89e3300a18c42d811216a59a360ff8e380f4fca2b1c4089d1b8' ;;
+		sys_menus) KJ_MOD_HASH='72067d7b825f972922138c68561b1f8f39e5be2f82115cba0e2fff0d417bfc15' ;;
 		tests_oracle) KJ_MOD_HASH='f544526e72bc8b8e141b8284123ac4d2e564eb2c5d86a5384cb5e4f1bb9c016a' ;;
 		web_site_access) KJ_MOD_HASH='353fa51c370230bf70300f300d0fe98c7601a6a5f775e72873aa3a9891a267f3' ;;
 		web_waf) KJ_MOD_HASH='501732c34d15ab580ce3a4b216ff7e9202cb2e28ebdd9b7c793deb8cd9191715' ;;
@@ -279,7 +279,7 @@ kj_locate_mod_candidate() {
 }
 
 kj_fetch_mod() {
-	local mod="$1" expected="$2" short="${2:0:12}" cache_dir="" tmp="" ref url dest
+	local mod="$1" expected="$2" short="${2:0:12}" cache_dir="" tmp="" primary="${gh_proxy:-https://}" fallback="" prefix ref url dest
 	KJ_FETCHED_PATH=""
 	if kj_mod_cache_dir 2>/dev/null; then
 		cache_dir="$KJ_CACHE_PATH"
@@ -287,9 +287,21 @@ kj_fetch_mod() {
 	else
 		tmp=$(mktemp "${TMPDIR:-/tmp}/.kj-${mod}.XXXXXX") || return 1
 	fi
-	for ref in main "v${sh_v}"; do
-		url="${gh_proxy:-https://}raw.githubusercontent.com/kejilion/sh/${ref}/lib/${mod}.sh"
-		if curl -fsS --connect-timeout 15 --max-time 60 -o "$tmp" "$url" 2>/dev/null; then
+	if [[ $primary == "https://" ]]; then
+		fallback="https://gh.kejilion.pro/"
+	else
+		fallback="https://"
+	fi
+	for prefix in "$primary" "$fallback"; do
+		for ref in main "v${sh_v}"; do
+			url="${prefix}raw.githubusercontent.com/kejilion/sh/${ref}/lib/${mod}.sh"
+			if command -v curl >/dev/null 2>&1; then
+				curl -fsS --connect-timeout 10 --max-time 60 -o "$tmp" "$url" 2>/dev/null || continue
+			elif command -v wget >/dev/null 2>&1; then
+				wget -q -T 30 -O "$tmp" "$url" 2>/dev/null || continue
+			else
+				break 2
+			fi
 			if kj_sha256_file "$tmp" && [[ $KJ_SHA256_OUT == "$expected" ]] && bash -n "$tmp" 2>/dev/null; then
 				if [[ -n $cache_dir ]]; then
 					dest="$cache_dir/${mod}.${short}.sh"
@@ -302,7 +314,7 @@ kj_fetch_mod() {
 				KJ_FETCHED_PATH="$tmp"
 				return 0
 			fi
-		fi
+		done
 	done
 	rm -f -- "$tmp"
 	echo "错误: 无法加载或校验模块 ${mod} (期望 SHA-256: ${short}...)" >&2

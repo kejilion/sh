@@ -3343,7 +3343,8 @@ EOF
 				  clear
 				  (crontab -l | grep -v "kejilion.sh") | crontab -
 				  rm -f /usr/local/bin/k
-				  rm ~/kejilion.sh
+				  rm -f ~/kejilion.sh
+				  rm -rf /usr/local/lib/kejilion ~/.kejilion/lib
 				  echo "脚本已卸载，再见！"
 				  break_end
 				  clear
