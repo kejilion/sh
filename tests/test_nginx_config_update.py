@@ -960,7 +960,7 @@ ldnmp_backup_action
         root = self.root / 'web'
         root.mkdir()
         (root / 'old.html').write_text('original site')
-        for failed in (True, False):
+        for failed in ('cleanup', 'verify', ''):
             with self.subTest(failed=failed):
                 extractor = SCRIPT.split('ldnmp_extract_backup() {\n', 1)[1].split('\n}\n', 1)[0]
                 restore = SCRIPT.split('ldnmp_restore_action() {\n', 1)[1].split('\n}\n', 1)[0]
@@ -969,12 +969,13 @@ docker() {
   case "$*" in
     *'config --services') printf 'nginx\\nmysql\\nredis\\n' ;;
     *'ps --services'*) printf 'nginx\\nmysql\\n' ;;
-    'compose up'*) printf '%s\\n' "$*" >> "$ACTIONS" ;;
+    'compose up'*|'compose down') printf '%s\\n' "$*" >> "$ACTIONS" ;;
   esac
 }
+web_ban_remove() { echo cleanup >> "$ACTIONS"; [ "$FAIL" != cleanup ]; }
 kpanel_ldnmp_event() { :; }
 nginx_config_update() {
-  [ "$1" != verify-restored ] || [ "$5" = 'nginx mysql' ] || [ "$FAIL" = 0 ]
+  [ "$1" != verify-restored ] || [ "$5" = 'nginx mysql' ] || [ "$FAIL" != verify ]
 }
 ldnmp_extract_backup() {
 ''' + extractor + '''
@@ -988,9 +989,15 @@ ldnmp_restore_action "$BACKUP"
                 actions.write_text('')
                 result = subprocess.run(['bash', '-c', shell], capture_output=True, text=True,
                                         env=dict(os.environ, ACTIONS=str(actions), BACKUP=self.archive.name,
-                                                 FAIL='1' if failed else '0'), timeout=30)
-                self.assertEqual(result.returncode, int(failed), result.stderr)
-                self.assertEqual(actions.read_text().splitlines()[0], 'compose up -d --no-deps -- nginx')
+                                                 FAIL=failed), timeout=30)
+                self.assertEqual(result.returncode, int(bool(failed)), result.stderr)
+                if failed == 'cleanup':
+                    self.assertEqual(actions.read_text().splitlines(), ['cleanup'])
+                    self.assertEqual((root / 'old.html').read_text(), 'original site')
+                    self.assertFalse(list(self.root.glob('.kpanel-ldnmp-*')))
+                    continue
+                self.assertEqual(actions.read_text().splitlines()[:3],
+                                 ['cleanup', 'compose down', 'compose up -d --no-deps -- nginx'])
                 if failed:
                     self.assertEqual((root / 'old.html').read_text(), 'original site')
                     self.assertTrue(list(self.root.glob('.kpanel-ldnmp-restore.*/failed-web/html/new.html')))

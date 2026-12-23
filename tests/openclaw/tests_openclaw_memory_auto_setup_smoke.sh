@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/kejilion.sh"
-WORKDIR="${TMPDIR:-/tmp}/openclaw-memory-auto-setup-test-$$"
+WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}
 trap '[ "$KEEP_WORKDIR" = "true" ] || rm -rf "$WORKDIR"' EXIT
@@ -43,6 +43,14 @@ if [[ "$cmd" == "config set"* ]]; then
   val="$4"
   file=$(key_file "$key")
   echo "$val" > "$file"
+  exit 0
+fi
+if [[ "$cmd" == "agents list --json" ]]; then
+  echo '[{"id":"main"}]'
+  exit 0
+fi
+if [[ "$cmd" == "memory status --json" ]]; then
+  echo '[{"agentId":"main","status":{"backend":"builtin"}}]'
   exit 0
 fi
 if [[ "$1" == "memory" && "$2" == "status" ]]; then
@@ -92,27 +100,6 @@ for arg in "${args[@]}"; do
     echo "${FAKE_COUNTRY:-US}"
     exit 0
   fi
-  if [[ "$arg" == *"bun.sh/install"* ]]; then
-    cat <<'SCRIPT'
-mkdir -p "$HOME/.bun/bin"
-cat > "$HOME/.bun/bin/bun" <<'BUN'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == "install" && "$2" == "-g" ]]; then
-  mkdir -p "$HOME/.bun/bin"
-  cat > "$HOME/.bun/bin/qmd" <<'QMD'
-#!/usr/bin/env bash
-exit 0
-QMD
-  chmod +x "$HOME/.bun/bin/qmd"
-fi
-echo "$*" >> "$HOME/.openclaw/bun_calls"
-exit 0
-BUN
-chmod +x "$HOME/.bun/bin/bun"
-SCRIPT
-    exit 0
-  fi
 done
 
 if [ "$is_head" = "1" ]; then
@@ -141,6 +128,15 @@ fi
 exit 0
 EOF_INNER
 chmod +x "$WORKDIR/bin/curl"
+
+cat > "$WORKDIR/bin/npm" <<'EOF_INNER'
+#!/usr/bin/env bash
+set -eu
+[[ "$*" == "install -g @tobilu/qmd" ]] || exit 1
+printf '#!/bin/sh\nexit 0\n' > "$HOME/bin/qmd"
+chmod +x "$HOME/bin/qmd"
+EOF_INNER
+chmod +x "$WORKDIR/bin/npm"
 
 # stub: wget (fallback, not used in test)
 cat > "$WORKDIR/bin/wget" <<'EOF_INNER'
@@ -171,7 +167,8 @@ run_auto() {
 # Case 1: qmd 不存在 -> 安装 -> 写入绝对路径 -> index
 HOME_QMD=$(make_home "qmd")
 export HOME="$HOME_QMD"
-FAKE_COUNTRY=US FAKE_HF_OK=0 FAKE_MIRROR_OK=1 \
+mkdir -p "$HOME/bin"
+PATH="$HOME/bin:$PATH" FAKE_COUNTRY=US FAKE_HF_OK=0 FAKE_MIRROR_OK=1 \
   run_auto "yes\n" "qmd" "$WORKDIR/out_qmd.txt"
 
 # Case 2: local 模型不存在 -> 下载 -> 写入 modelPath -> index (CN)

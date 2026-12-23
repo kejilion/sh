@@ -11,7 +11,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$fixture/web/conf.d" "$fixture/logs" "$fixture/locks"
-sed -n '/^KPANEL_WEB_HTTP_PROTOCOL_VERSION=/,/^KPANEL_WEB_REDIRECT_PROTOCOL_VERSION=/p' "$root/kejilion.sh" |
+sed -n -e '/^kpanel_web_reload_site() {/,/^}/p' \
+  -e '/^KPANEL_WEB_HTTP_PROTOCOL_VERSION=/,/^KPANEL_WEB_REDIRECT_PROTOCOL_VERSION=/p' "$root/kejilion.sh" |
   sed -e "s|/home/web|$fixture/web|g" -e "s|/run/lock|$fixture/locks|g" > "$fixture/functions"
 source "$fixture/functions"
 cat > "$fixture/nginx.conf" <<EOF

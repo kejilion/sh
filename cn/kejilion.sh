@@ -1715,25 +1715,6 @@ run_command() {
 }
 
 
-canshu_v6() {
-	if grep -q '^canshu="V6"' /usr/local/bin/k > /dev/null 2>&1; then
-		sed -i 's/^canshu="default"/canshu="V6"/' ~/kejilion.sh
-	elif grep -q '^canshu="V6"' ~/kejilion.sh.bak > /dev/null 2>&1; then
-		sed -i 's/^canshu="default"/canshu="V6"/' ~/kejilion.sh
-	fi
-}
-
-
-CheckFirstRun_true() {
-	if grep -q '^permission_granted="true"' /usr/local/bin/k > /dev/null 2>&1; then
-		sed -i 's/^permission_granted="false"/permission_granted="true"/' ~/kejilion.sh
-	elif grep -q '^permission_granted="true"' ~/kejilion.sh.bak > /dev/null 2>&1; then
-		sed -i 's/^permission_granted="false"/permission_granted="true"/' ~/kejilion.sh
-	fi
-}
-
-
-
 # 收集功能埋点信息的函数，记录当前脚本版本号，使用时间，系统版本，CPU架构，机器所在国家和用户使用的功能名称，绝对不涉及任何敏感信息，请放心！请相信我！
 # 为什么要设计这个功能，目的更好的了解用户喜欢使用的功能，进一步优化功能推出更多符合用户需求的功能。
 # 全文可搜搜 send_stats 函数调用位置，透明开源，如有顾虑可拒绝使用。
@@ -1776,38 +1757,91 @@ send_stats() {
 }
 
 
-yinsiyuanquan2() {
-
-if grep -q '^ENABLE_STATS="false"' /usr/local/bin/k > /dev/null 2>&1; then
-	sed -i 's/^ENABLE_STATS="true"/ENABLE_STATS="false"/' ~/kejilion.sh
-elif grep -q '^ENABLE_STATS="false"' ~/kejilion.sh.bak > /dev/null 2>&1; then
-	sed -i 's/^ENABLE_STATS="true"/ENABLE_STATS="false"/' ~/kejilion.sh
-fi
-
+# 仅从已安装脚本或备份继承偏好，不执行其中的命令。
+kejilion_saved_setting() {
+	local file mode
+	for file in /usr/local/bin/k "$HOME/kejilion.sh.bak"; do
+		[[ -f $file && ! -L $file && -O $file ]] || continue
+		mode=$(stat -c %a -- "$file") || continue
+		(( (8#$mode & 0022) == 0 )) || continue
+		grep -qxF "$1" "$file" && return 0
+	done
+	return 1
 }
 
-
-
-if ! kpanel_protocol_active; then
-	canshu_v6
-	CheckFirstRun_true
-	yinsiyuanquan2
-
-	sed -i '/^alias k=/d' ~/.bashrc > /dev/null 2>&1
-	sed -i '/^alias k=/d' ~/.profile > /dev/null 2>&1
-	sed -i '/^alias k=/d' ~/.bash_profile > /dev/null 2>&1
-	cp -f ./kejilion.sh ~/kejilion.sh > /dev/null 2>&1
-	cp -f ~/kejilion.sh /usr/local/bin/k > /dev/null 2>&1
-	ln -sf /usr/local/bin/k /usr/bin/k > /dev/null 2>&1
-fi
-
-
-
-CheckFirstRun_false() {
-	if grep -q '^permission_granted="false"' /usr/local/bin/k > /dev/null 2>&1; then
-		UserLicenseAgreement
+# 保留旧安装器可单独调用的偏好迁移入口。
+canshu_v6() {
+	if kejilion_saved_setting 'canshu="V6"'; then
+		sed -i 's/^canshu="default"$/canshu="V6"/' ~/kejilion.sh
 	fi
 }
+
+CheckFirstRun_true() {
+	if kejilion_saved_setting 'permission_granted="true"'; then
+		sed -i 's/^permission_granted="false"$/permission_granted="true"/' ~/kejilion.sh
+	fi
+}
+
+yinsiyuanquan2() {
+	if kejilion_saved_setting 'ENABLE_STATS="false"'; then
+		sed -i 's/^ENABLE_STATS="true"$/ENABLE_STATS="false"/' ~/kejilion.sh
+	fi
+}
+
+# 在目标目录内准备两个完整文件，避免并发执行 k 时读到截断的脚本。
+kejilion_install_script() (
+	local src=$1 home_script="$HOME/kejilion.sh" entry=/usr/local/bin/k tmp="" bin="" backup="" profile
+	umask 077
+	[[ -f $src && ! -L $src && ! -L $home_script && ! -d $home_script && ! -d $entry ]] || return 1
+	tmp=$(mktemp "$HOME/.kejilion.XXXXXX") || return 1
+	trap 'rm -f -- "$tmp" "$bin" "$backup"' EXIT
+	sed -e "s/^canshu=\"default\"$/canshu=\"$canshu\"/" \
+		-e "s/^permission_granted=\"false\"$/permission_granted=\"$permission_granted\"/" \
+		-e "s/^ENABLE_STATS=\"true\"$/ENABLE_STATS=\"$ENABLE_STATS\"/" -- "$src" > "$tmp" || return 1
+	[[ $(head -n 1 "$tmp") == '#!/bin/bash' ]] && grep -qxF 'kejilion_sh() {' "$tmp" &&
+		grep -qxF 'kpanel_protocol_active() {' "$tmp" && grep -Eq '^[[:space:]]+kpanel_backup_center_dispatch "\$@"$' "$tmp" &&
+		bash -n "$tmp" || return 1
+	chmod 700 "$tmp" || return 1
+	if (( EUID == 0 )); then
+		bin=$(mktemp /usr/local/bin/.kejilion.XXXXXX) || return 1
+		cp -- "$tmp" "$bin" && chmod 755 "$bin" || return 1
+		[[ ! -d /usr/bin/k ]] || return 1
+		[[ -L /usr/bin/k && $(readlink /usr/bin/k) == "$entry" ]] || ln -sfn "$entry" /usr/bin/k || return 1
+	fi
+	if [[ ${2:-} == update ]]; then
+		[[ -f $home_script && ! -d $home_script.bak ]] || return 1
+		backup=$(mktemp "$HOME/.kejilion-backup.XXXXXX") || return 1
+		cp -- "$home_script" "$backup" && chmod 700 "$backup" &&
+			mv -f -- "$backup" "$home_script.bak" || return 1
+	fi
+	mv -f -- "$tmp" "$home_script" || return 1
+	if [[ -n $bin ]]; then
+		if ! mv -f -- "$bin" "$entry"; then
+			if [[ ${2:-} == update ]]; then
+				mv -f -- "$home_script.bak" "$home_script" || echo "恢复失败，原脚本保存在 $home_script.bak" >&2
+			fi
+			return 1
+		fi
+		for profile in ~/.bashrc ~/.profile ~/.bash_profile; do
+			if [[ -f $profile && ! -L $profile ]] && grep -q '^alias k=' "$profile"; then
+				sed -i '/^alias k=/d' "$profile"
+			fi
+		done
+	fi
+)
+
+kejilion_update_script() (
+	local canshu=$1 candidate url
+	case "$canshu" in CN|V6|default) ;; *) return 2 ;; esac
+	quanju_canshu
+	url="${gh_proxy}raw.githubusercontent.com/kejilion/sh/main"
+	[[ $canshu != CN ]] || url+="/cn"
+	umask 077
+	candidate=$(mktemp "$HOME/.kejilion-download.XXXXXX") || return 1
+	trap 'rm -f -- "$candidate"' EXIT
+	curl -fsS --max-time 60 -o "$candidate" "$url/kejilion.sh" || return 1
+	kejilion_install_script "$candidate" update
+)
 
 # 提示用户同意条款
 UserLicenseAgreement() {
@@ -1820,9 +1854,8 @@ UserLicenseAgreement() {
 
 
 	if [ "$user_input" = "y" ] || [ "$user_input" = "Y" ]; then
+		permission_granted=true
 		send_stats "许可同意"
-		sed -i 's/^permission_granted="false"/permission_granted="true"/' ~/kejilion.sh
-		sed -i 's/^permission_granted="false"/permission_granted="true"/' /usr/local/bin/k
 	else
 		send_stats "许可拒绝"
 		clear
@@ -1830,40 +1863,170 @@ UserLicenseAgreement() {
 	fi
 }
 
+CheckFirstRun_false() {
+	if grep -qxF 'permission_granted="false"' /usr/local/bin/k 2>/dev/null; then
+		UserLicenseAgreement
+		kejilion_install_script /usr/local/bin/k || echo "无法保存许可设置" >&2
+	fi
+}
+
 if ! kpanel_protocol_active; then
-	CheckFirstRun_false
+	if [[ ${1:-} == --kejilion-auto-update && ${BASH_SOURCE[0]:-} -ef /usr/local/bin/k ]]; then
+		[[ $permission_granted == true ]] || exit 1
+		kejilion_update_script "${2:-}"
+		exit $?
+	fi
+	# 快捷键和 k 指向同一文件。正常启动只读取脚本自身的设置。
+	if [[ ${BASH_SOURCE[0]:-} -ef /usr/local/bin/k ]]; then
+		[[ $permission_granted == true ]] || CheckFirstRun_false
+	elif [[ ${BASH_SOURCE[0]:-} == "$0" ]]; then
+		if [[ $canshu == default ]] && kejilion_saved_setting 'canshu="V6"'; then canshu=V6; quanju_canshu; fi
+		if kejilion_saved_setting 'ENABLE_STATS="false"'; then ENABLE_STATS=false; fi
+		if [[ $permission_granted == true ]] || kejilion_saved_setting 'permission_granted="true"'; then
+			permission_granted=true
+		else
+			UserLicenseAgreement
+		fi
+		# 进程替换或管道没有可复制的源文件，不能从工作目录猜测安装来源。
+		if [[ ${0##*/} == kejilion.sh && -f $0 ]]; then
+			kejilion_install_script "$0" || echo "无法安装快捷命令，请检查脚本和目录权限" >&2
+		fi
+	fi
 fi
 
+kejilion_main_prompt() {
+clear
+local kpanel_menu_status="${gl_huang}★ 推荐${gl_bai}"
+if [[ -f /home/docker/appno.txt ]] && grep -qxF "kpanel" /home/docker/appno.txt 2>/dev/null; then
+	kpanel_menu_status="${gl_lv}[已安装]${gl_bai}"
+fi
+echo -e "${gl_kjlan}"
+echo "╦╔═╔═╗ ╦╦╦  ╦╔═╗╔╗╔ ╔═╗╦ ╦"
+echo "╠╩╗║╣  ║║║  ║║ ║║║║ ╚═╗╠═╣"
+echo "╩ ╩╚═╝╚╝╩╩═╝╩╚═╝╝╚╝o╚═╝╩ ╩"
+echo -e "科技lion脚本工具箱 v$sh_v"
+echo -e "命令行输入${gl_huang}k${gl_kjlan}可快速启动脚本${gl_bai}"
+echo -e "${gl_kjlan}------------------------${gl_bai}"
+echo -e "${gl_kjlan}1.   ${gl_bai}系统信息查询"
+echo -e "${gl_kjlan}2.   ${gl_bai}系统更新"
+echo -e "${gl_kjlan}3.   ${gl_bai}系统清理"
+echo -e "${gl_kjlan}4.   ${gl_bai}基础工具"
+echo -e "${gl_kjlan}5.   ${gl_bai}BBR管理"
+echo -e "${gl_kjlan}6.   ${gl_bai}Docker管理"
+echo -e "${gl_kjlan}7.   ${gl_bai}WARP管理"
+echo -e "${gl_kjlan}8.   ${gl_bai}测试脚本合集"
+echo -e "${gl_kjlan}9.   ${gl_bai}甲骨文云脚本合集"
+echo -e "${gl_huang}10.  ${gl_bai}LDNMP建站"
+echo -e "${gl_kjlan}11.  ${gl_bai}应用市场"
+echo -e "${gl_kjlan}12.  ${gl_bai}后台工作区"
+echo -e "${gl_kjlan}13.  ${gl_bai}系统工具"
+echo -e "${gl_kjlan}14.  ${gl_bai}服务器集群控制"
+echo -e "${gl_kjlan}15.  ${gl_bai}广告专栏"
+echo -e "${gl_kjlan}16.  ${gl_bai}游戏开服脚本合集"
+echo -e "${gl_kjlan}------------------------${gl_bai}"
+echo -e "${gl_huang}17.  ${gl_bai}KPanel Web管理面板 ${kpanel_menu_status}"
+echo -e "${gl_hui}     kejilion.sh 的现代化网页管理界面${gl_bai}"
+echo -e "${gl_kjlan}------------------------${gl_bai}"
+echo -e "${gl_kjlan}00.  ${gl_bai}脚本更新"
+echo -e "${gl_kjlan}------------------------${gl_bai}"
+echo -e "${gl_kjlan}0.   ${gl_bai}退出脚本"
+echo -e "${gl_kjlan}------------------------${gl_bai}"
+read -e -p "请输入你的选择: " choice || return 1
+if [[ $choice == 0 ]]; then clear; exit; fi
+}
 
+k_info() {
+send_stats "k命令参考用例"
+echo "-------------------"
+echo "视频介绍: https://www.bilibili.com/video/BV1ib421E7it?t=0.1"
+echo "以下是k命令参考用例："
+echo "启动脚本            k"
+echo "安装软件包          k install nano wget | k add nano wget | k 安装 nano wget"
+echo "卸载软件包          k remove nano wget | k del nano wget | k uninstall nano wget | k 卸载 nano wget"
+echo "更新系统            k update | k 更新"
+echo "清理系统垃圾        k clean | k 清理"
+echo "重装系统面板        k dd | k 重装"
+echo "bbr3控制面板        k bbr3 | k bbrv3"
+echo "内核调优面板        k nhyh | k 内核优化"
+echo "设置虚拟内存        k swap 2048"
+echo "设置虚拟时区        k time Asia/Shanghai | k 时区 Asia/Shanghai"
+echo "系统回收站          k trash | k hsz | k 回收站"
+echo "系统备份功能        k backup | k bf | k 备份"
+echo "ssh远程连接工具     k ssh | k 远程连接"
+echo "rsync远程同步工具   k rsync | k 远程同步"
+echo "硬盘管理工具        k disk | k 硬盘管理"
+echo "内网穿透（服务端）  k frps"
+echo "内网穿透（客户端）  k frpc"
+echo "软件启动            k start sshd | k 启动 sshd "
+echo "软件停止            k stop sshd | k 停止 sshd "
+echo "软件重启            k restart sshd | k 重启 sshd "
+echo "软件状态查看        k status sshd | k 状态 sshd "
+echo "软件开机启动        k enable docker | k autostart docke | k 开机启动 docker "
+echo "域名证书申请        k ssl"
+echo "域名证书到期查询    k ssl ps"
+echo "docker管理平面      k docker"
+echo "docker环境安装      k docker install |k docker 安装"
+echo "docker容器管理      k docker ps |k docker 容器"
+echo "docker镜像管理      k docker img |k docker 镜像"
+echo "LDNMP站点管理       k web"
+echo "LDNMP缓存清理       k web cache"
+echo "安装WordPress       k wp |k wordpress |k wp xxx.com"
+echo "安装反向代理        k fd |k rp |k 反代 |k fd xxx.com"
+echo "安装负载均衡        k loadbalance |k 负载均衡"
+echo "安装L4负载均衡      k stream |k L4负载均衡"
+echo "防火墙面板          k fhq |k 防火墙"
+echo "开放端口            k dkdk 8080 |k 打开端口 8080"
+echo "关闭端口            k gbdk 7800 |k 关闭端口 7800"
+echo "放行IP              k fxip 127.0.0.0/8 |k 放行IP 127.0.0.0/8"
+echo "阻止IP              k zzip 177.5.25.36 |k 阻止IP 177.5.25.36"
+echo "命令收藏夹          k fav | k 命令收藏夹"
+echo "应用市场管理        k app"
+echo "应用编号快捷管理    k app 26 | k app 1panel | k app npm"
+echo "KPanel管理          k app kpanel"
+echo "fail2ban管理        k fail2ban | k f2b [status|enable|disable]"
+echo "显示系统信息        k info"
+echo "ROOT密钥管理        k sshkey"
+echo "SSH公钥导入(URL)    k sshkey <url>"
+echo "SSH公钥导入(GitHub) k sshkey github <user> "
 
+}
 
-
-ip_address() {
+# 先响应首屏和帮助命令。选中业务后继续加载，source 调用仍加载全部函数。
+if [[ ${BASH_SOURCE[0]:-} == "$0" ]]; then
+	if (( $# == 0 )); then
+		kejilion_main_prompt || exit 0
+		kejilion_first_choice=$choice
+	elif [[ $1 == help || $1 == --help || $1 == -h ]]; then
+		k_info
+		exit $?
+	fi
+fi
 
 get_public_ip() {
-	curl -s https://ipinfo.io/ip && echo
+	curl -fs --max-time 3 --max-filesize 64 https://ipinfo.io/ip && echo
 }
 
 get_local_ip() {
-	ip route get 8.8.8.8 2>/dev/null | grep -oP 'src \K[^ ]+' || \
-	hostname -I 2>/dev/null | awk '{print $1}' || \
-	ifconfig 2>/dev/null | grep -E 'inet [0-9]' | grep -v '127.0.0.1' | awk '{print $2}' | head -n1
+	ip route get 8.8.8.8 2>/dev/null | grep -oP 'src \K[^ ]+' ||
+		hostname -I 2>/dev/null | awk '{print $1}' ||
+		ifconfig 2>/dev/null | grep -E 'inet [0-9]' | grep -v '127.0.0.1' | awk '{print $2}' | head -n1
 }
 
-public_ip=$(get_public_ip)
-isp_info=$(curl -s --max-time 3 http://ipinfo.io/org)
-
-
-if echo "$isp_info" | grep -Eiq 'CHINANET|mobile|unicom|telecom'; then
-  ipv4_address=$(get_local_ip)
-else
-  ipv4_address="$public_ip"
-fi
-
-
-# ipv4_address=$(curl -s https://ipinfo.io/ip && echo)
-ipv6_address=$(curl -s --max-time 1 https://v6.ipinfo.io/ip && echo)
-
+ip_address() {
+	# 三个查询并行，失败时清空结果，不沿用上次查询的地址。
+	{
+		IFS= read -r public_ip <&3 || :
+		IFS= read -r isp_info <&4 || :
+		IFS= read -r ipv6_address <&5 || :
+	} 3< <(get_public_ip) \
+	  4< <(curl -fs --max-time 3 --max-filesize 1024 https://ipinfo.io/org) \
+	  5< <(curl -fs --max-time 1 --max-filesize 64 https://v6.ipinfo.io/ip)
+	[[ $public_ip =~ ^[0-9a-fA-F:.]+$ ]] || public_ip=""
+	[[ $ipv6_address =~ ^[0-9a-fA-F:]+$ ]] || ipv6_address=""
+	ipv4_address="$public_ip"
+	if [[ ${isp_info,,} =~ chinanet|mobile|unicom|telecom ]]; then
+		ipv4_address=$(get_local_ip)
+	fi
 }
 
 
@@ -2095,7 +2258,7 @@ check_port() {
 
 install_add_docker_cn() {
 
-local country=$(curl -s ipinfo.io/country)
+local country=$(curl -fs --max-time 5 --max-filesize 64 https://ipinfo.io/country)
 if [ "$country" = "CN" ]; then
 	cat > /etc/docker/daemon.json << EOF
 {
@@ -2133,7 +2296,7 @@ restart docker
 
 linuxmirrors_install_docker() {
 
-local country=$(curl -s ipinfo.io/country)
+local country=$(curl -fs --max-time 5 --max-filesize 64 https://ipinfo.io/country)
 if [ "$country" = "CN" ]; then
 	linuxmirrors_run_url https://linuxmirrors.cn/docker.sh \
 	  --source mirrors.huaweicloud.com/docker-ce \
@@ -3240,7 +3403,7 @@ update_docker_compose_with_db_creds() {
 
 auto_optimize_dns() {
 	# 获取国家代码（如 CN、US 等）
-	local country=$(curl -s ipinfo.io/country)
+	local country=$(curl -fs --max-time 5 --max-filesize 64 https://ipinfo.io/country)
 
 	# 根据国家设置 DNS
 	if [ "$country" = "CN" ]; then
@@ -14544,7 +14707,7 @@ linux_info() {
 
 	local disk_info=$(df -h | awk '$NF=="/"{printf "%s/%s (%s)", $3, $2, $5}')
 
-	local ipinfo=$(curl -s ipinfo.io)
+	local ipinfo=$(curl -fs --max-time 3 --max-filesize 16384 https://ipinfo.io/json)
 	local country=$(echo "$ipinfo" | grep 'country' | awk -F': ' '{print $2}' | tr -d '",')
 	local city=$(echo "$ipinfo" | grep 'city' | awk -F': ' '{print $2}' | tr -d '",')
 	local isp_info=$(echo "$ipinfo" | grep 'org' | awk -F': ' '{print $2}' | tr -d '",')
@@ -19149,13 +19312,15 @@ ldnmp_restore_action() {
 	nginx_config_update check-restore-mounts "$stage/web" "$stage/web" all "${services[*]}" || return 1
 
 	kpanel_ldnmp_event restore_switch 60 "正在切换站点数据，保留当前环境以便恢复"
-	keep_stage=true
 	if [ -d /home/web ]; then
 		cd /home/web || return 1
 		old_services=$(docker compose ps --services --filter status=running) || return 1
 		previous=()
 		if [ -n "$old_services" ]; then mapfile -t previous <<< "$old_services"; fi
 		rollback=$(mktemp -d /home/.kpanel-ldnmp-rollback.XXXXXX) || return 1
+		# 旧站点仍在运行时清理其封禁，失败则保留原服务和所有权记录。
+		web_ban_remove || { rmdir -- "$rollback"; return 1; }
+		keep_stage=true
 		echo "原环境恢复位置: $rollback/web"
 		if ! docker compose down || ! mv -- /home/web "$rollback/web"; then
 			if [ "${#previous[@]}" -gt 0 ]; then docker compose up -d --no-deps -- "${previous[@]}" || return 86; fi
@@ -19164,6 +19329,7 @@ ldnmp_restore_action() {
 			return 1
 		fi
 	fi
+	keep_stage=true
 	if ! mv -- "$stage/web" /home/web; then
 		if [ -n "$rollback" ]; then
 			mv -- "$rollback/web" /home/web || return 86
@@ -21098,7 +21264,7 @@ PY
 
 		install_node_and_tools
 
-		country=$(curl -s ipinfo.io/country)
+		country=$(curl -fs --max-time 5 --max-filesize 64 https://ipinfo.io/country)
 		if [[ "$country" == "CN" || "$country" == "HK" ]]; then
 			npm config set registry https://registry.npmmirror.com
 		fi
@@ -24249,7 +24415,7 @@ PY
 		OPENCLAW_MEMORY_COUNTRY="unknown"
 		OPENCLAW_MEMORY_USE_MIRROR="false"
 		if command -v curl >/dev/null 2>&1; then
-			OPENCLAW_MEMORY_COUNTRY=$(curl -s -m 2 ipinfo.io/country | tr -d '
+			OPENCLAW_MEMORY_COUNTRY=$(curl -fs -m 2 --max-filesize 64 https://ipinfo.io/country | tr -d '
 ' | tr -d '
 ')
 		fi
@@ -26014,20 +26180,8 @@ openclaw_backup_restore_menu() {
 
 
 	openclaw_find_webui_domain() {
-		local conf domain_list
-
-		domain_list=$(
-			grep -R "18789" /home/web/conf.d/*.conf 2>/dev/null \
-			| awk -F: '{print $1}' \
-			| sort -u \
-			| while read conf; do
-				basename "$conf" .conf
-			done
-		)
-
-		if [ -n "$domain_list" ]; then
-			echo "$domain_list"
-		fi
+		grep -lF '18789' /home/web/conf.d/*.conf 2>/dev/null |
+			sed 's|.*/||; s/\.conf$//' || true
 	}
 
 
@@ -26211,6 +26365,10 @@ refresh_apps_catalog() {
 	local apps_dir="$HOME/apps"
 	local apps_remote="${gh_proxy}github.com/kejilion/apps.git"
 
+	if [[ -L $apps_dir || -L $apps_dir/.git ]]; then
+		echo "应用目录或 .git 是符号链接，已停止刷新。" >&2
+		return 1
+	fi
 	install git || return 1
 	if [ -e "$apps_dir" ] && [ ! -d "$apps_dir/.git" ]; then
 		echo -e "${gl_hong}错误: ${gl_bai}${apps_dir} 已存在但不是应用市场 Git 仓库，拒绝覆盖。"
@@ -26243,14 +26401,13 @@ run_ai_cli_manager() (
 
 # 本地自建应用只接受当前用户所有、不可被他人写入的普通文件
 local_app_config_trusted() {
-	local name="$1" path owner mode
+	local name="$1" path mode
 	case "$name" in
 		""|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) return 1 ;;
 	esac
 	path="$HOME/apps-local/${name}.conf"
-	[ -f "$path" ] && [ ! -L "$path" ] || return 1
-	read -r owner mode < <(stat -c '%u %a' -- "$path" 2>/dev/null) || return 1
-	[ "$owner" = "$(id -u)" ] || return 1
+	[[ ! -L "$HOME/apps-local" && -f "$path" && ! -L "$path" && -O "$path" ]] || return 1
+	mode=$(stat -c '%a' -- "$path" 2>/dev/null) || return 1
 	[ $((8#$mode & 8#022)) -eq 0 ]
 }
 
@@ -26261,6 +26418,10 @@ resolve_app_config() {
 	case "$name" in
 		local:*) name="${name#local:}"; local_only=1 ;;
 	esac
+	case "$name" in
+		""|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) return 1 ;;
+	esac
+	[[ ! -L "$HOME/apps" && ! -L "$HOME/apps/${name}.conf" ]] || return 1
 	if [ -f "$HOME/apps/${name}.conf" ]; then
 		if [ "$local_only" = 1 ]; then
 			echo -e "${gl_hong}错误: ${gl_bai}${name} 与官方应用同名，本地配置已忽略" >&2
@@ -26279,27 +26440,47 @@ resolve_app_config() {
 	return 1
 }
 
+# 内置应用使用 linux_panel 的局部变量。自定义启动逻辑仍在各自分支定义。
+builtin_docker_setup() {
+	app_id="$1"
+	app_size=1
+	docker_use=""
+	docker_passwd=""
+	shift
+	[ "$#" -gt 0 ] || return 0
+
+	builtin_docker_args=("$@")
+	docker_rum() {
+		# 安装或更新时端口可能已被用户或 KPanel 覆盖。
+		docker run -d "${builtin_docker_args[@]/#HOST_PORT:/${docker_port}:}" "$docker_img"
+	}
+}
+
 linux_panel() {
 
-local sub_choice="$1"
+local sub_choice="${1:-}" from_menu=0
 
 clear
-cd ~
+cd ~ || return 1
 echo -e "${gl_kjlan}正在更新应用列表请稍等……${gl_bai}"
 refresh_apps_catalog || return 1
 
 while true; do
 
 	if [ -z "$sub_choice" ]; then
+	  from_menu=1
 	  clear
 	  echo -e "应用市场"
 	  echo -e "${gl_kjlan}-------------------------"
 
-	  local app_numbers=$([ -f /home/docker/appno.txt ] && cat /home/docker/appno.txt || echo "")
-
-	  # 用循环设置颜色
+	  local app_numbers="" i
+	  if [[ -f /home/docker/appno.txt ]]; then
+		  app_numbers=$(</home/docker/appno.txt) || app_numbers=""
+	  fi
+	  # 按整行匹配应用 ID，名称中的点号也按字面处理。
+	  app_numbers=$'\n'$app_numbers$'\n'
 	  for i in {1..150}; do
-		  if echo "$app_numbers" | grep -q "^$i$"; then
+		  if [[ $app_numbers == *$'\n'"$i"$'\n'* ]]; then
 			  declare "color$i=${gl_lv}"
 		  else
 			  declare "color$i=${gl_bai}"
@@ -26383,55 +26564,47 @@ while true; do
 	  echo -e "${gl_kjlan}第三方应用列表"
   	  echo -e "${gl_kjlan}想要让你的应用出现在这里？查看开发者指南: ${gl_huang}https://dev.kejilion.sh/${gl_bai}"
 
-	  for f in "$HOME"/apps/*.conf; do
-		  [ -e "$f" ] || continue
-		  local base_name=$(basename "$f" .conf)
-		  # 获取应用描述
-		  local app_text=$(grep "app_text=" "$f" | cut -d'=' -f2 | tr -d '"' | tr -d "'")
-
-		  # 检查安装状态 (匹配 appno.txt 中的 ID)
-		  # 这里假设 appno.txt 中记录的是 base_name (即文件名)
-		  if echo "$app_numbers" | grep -q "^$base_name$"; then
-			  # 如果已安装：显示 base_name - 描述 [已安装] (绿色)
-			  echo -e "${gl_kjlan}$base_name${gl_bai} - ${gl_lv}$app_text [已安装]${gl_bai}"
+	  local f base_name app_text line local_header_shown=0
+	  for f in "$HOME"/apps/*.conf "$HOME"/apps-local/*.conf; do
+		  [[ -f $f && ! -L $f && ! -L ${f%/*} ]] || continue
+		  base_name=${f##*/}
+		  base_name=${base_name%.conf}
+		  if [[ ${f%/*} == "$HOME/apps-local" ]]; then
+			  local_app_config_trusted "$base_name" || continue
+			  if [[ $local_header_shown == 0 ]]; then
+				  echo -e "${gl_kjlan}-------------------------"
+				  echo -e "${gl_kjlan}本地应用列表 ${gl_bai}(~/apps-local，未经官方审核)"
+				  local_header_shown=1
+			  fi
+			  if [[ -e $HOME/apps/$base_name.conf || -L $HOME/apps/$base_name.conf ]]; then
+				  printf '%b%s%b - 与官方应用同名，已忽略\n' "$gl_huang" "$base_name" "$gl_bai"
+				  continue
+			  fi
+		  fi
+		  app_text=""
+		  while IFS= read -r line || [[ -n $line ]]; do
+			  [[ $line == *app_text=* ]] || continue
+			  app_text=${line#*app_text=}
+			  app_text=${app_text//[\"\']/}
+			  break
+		  done < "$f"
+		  if [[ $app_numbers == *$'\n'"$base_name"$'\n'* ]]; then
+			  printf '%b%s%b - %b%s [已安装]%b\n' "$gl_kjlan" "$base_name" "$gl_bai" "$gl_lv" "$app_text" "$gl_bai"
 		  else
-			  # 如果未安装：正常显示
-			  echo -e "${gl_kjlan}$base_name${gl_bai} - $app_text"
+			  printf '%b%s%b - %s\n' "$gl_kjlan" "$base_name" "$gl_bai" "$app_text"
 		  fi
 	  done
-
-	  # 本地自建应用：~/apps-local/*.conf，与官方同名时以官方为准
-	  local local_header_shown=0
-	  for f in "$HOME"/apps-local/*.conf; do
-		  local base_name=$(basename "$f" .conf)
-		  local_app_config_trusted "$base_name" || continue
-		  if [ "$local_header_shown" = 0 ]; then
-			  echo -e "${gl_kjlan}-------------------------"
-			  echo -e "${gl_kjlan}本地应用列表 ${gl_bai}(~/apps-local，未经官方审核)"
-			  local_header_shown=1
-		  fi
-		  if [ -e "$HOME/apps/${base_name}.conf" ]; then
-			  echo -e "${gl_huang}$base_name${gl_bai} - 与官方应用同名，已忽略"
-			  continue
-		  fi
-		  local app_text=$(grep "app_text=" "$f" | cut -d'=' -f2 | tr -d '"' | tr -d "'")
-		  if echo "$app_numbers" | grep -q "^$base_name$"; then
-			  echo -e "${gl_kjlan}$base_name${gl_bai} - ${gl_lv}$app_text [已安装]${gl_bai}"
-		  else
-			  echo -e "${gl_kjlan}$base_name${gl_bai} - $app_text"
-		  fi
-	  done
-
-
 
 	  echo -e "${gl_kjlan}-------------------------"
 	  echo -e "${gl_kjlan}b.   ${gl_bai}备份全部应用数据                    ${gl_kjlan}r.   ${gl_bai}还原全部应用数据"
 	  echo -e "${gl_kjlan}------------------------"
 	  echo -e "${gl_kjlan}0.   ${gl_bai}返回主菜单"
 	  echo -e "${gl_kjlan}------------------------${gl_bai}"
-	  read -e -p "请输入你的选择: " sub_choice
+	  read -e -p "请输入你的选择: " sub_choice || return 1
 	fi
 
+	local app_id app_size docker_use docker_passwd
+	local -a builtin_docker_args
 	case $sub_choice in
 	  1|bt|baota)
 		local app_id="1"
@@ -26509,31 +26682,22 @@ while true; do
 		  ;;
 	  4|npm)
 
-		local app_id="4"
 		local docker_name="npm"
 		local docker_img="jc21/nginx-proxy-manager:latest"
 		local docker_port=81
 
-		docker_rum() {
-
-			docker run -d \
-			  --name=$docker_name \
-			  -p ${docker_port}:81 \
-			  -p 80:80 \
-			  -p 443:443 \
-			  -v /home/docker/npm/data:/data \
-			  -v /home/docker/npm/letsencrypt:/etc/letsencrypt \
-			  --restart=always \
-			  $docker_img
-
-
-		}
+		builtin_docker_setup 4 --name="$docker_name" \
+			-p HOST_PORT:81 \
+			-p 80:80 \
+			-p 443:443 \
+			-v /home/docker/npm/data:/data \
+			-v /home/docker/npm/letsencrypt:/etc/letsencrypt \
+			--restart=always
 
 		local docker_describe="一个Nginx反向代理工具面板，不支持添加域名访问。"
 		local docker_url="官网介绍: https://nginxproxymanager.com/"
 		local docker_use="echo \"初始用户名: admin@example.com\""
 		local docker_passwd="echo \"初始密码: changeme\""
-		local app_size="1"
 
 		docker_app
 
@@ -26541,7 +26705,7 @@ while true; do
 
 	  5|openlist)
 
-		local app_id="5"
+		builtin_docker_setup 5
 		local docker_name="openlist"
 		local docker_img="openlistteam/openlist:latest-aria2"
 		local docker_port=5244
@@ -26567,15 +26731,13 @@ while true; do
 		local docker_describe="一个支持多种存储，支持网页浏览和 WebDAV 的文件列表程序，由 gin 和 Solidjs 驱动"
 		local docker_url="官网介绍: ${gh_https_url}github.com/OpenListTeam/OpenList"
 		local docker_use="docker exec openlist ./openlist admin random"
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
 
 	  6|webtop-ubuntu)
 
-		local app_id="6"
+		builtin_docker_setup 6
 		local docker_name="webtop-ubuntu"
 		local docker_img="lscr.io/linuxserver/webtop:ubuntu-kde"
 		local docker_port=3006
@@ -26607,8 +26769,6 @@ while true; do
 
 		local docker_describe="webtop基于Ubuntu的容器。若IP无法访问，请添加域名访问。"
 		local docker_url="官网介绍: https://docs.linuxserver.io/images/docker-webtop/"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 
@@ -26661,7 +26821,7 @@ while true; do
 
 	  8|qb|QB)
 
-		local app_id="8"
+		builtin_docker_setup 8
 		local docker_name="qbittorrent"
 		local docker_img="lscr.io/linuxserver/qbittorrent:latest"
 		local docker_port=8081
@@ -26689,7 +26849,6 @@ while true; do
 		local docker_url="官网介绍: https://hub.docker.com/r/linuxserver/qbittorrent"
 		local docker_use="sleep 3"
 		local docker_passwd="docker logs qbittorrent"
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -26872,26 +27031,18 @@ while true; do
 
 
 	  11|zentao)
-		local app_id="11"
 		local docker_name="zentao-server"
 		local docker_img="idoop/zentao:latest"
 		local docker_port=82
 
 
-		docker_rum() {
-
-
-			docker run -d -p ${docker_port}:80 \
-			  -e ADMINER_USER="root" -e ADMINER_PASSWD="password" \
-			  -e BIND_ADDRESS="false" \
-			  -v /home/docker/zentao-server/:/opt/zbox/ \
-			  --add-host smtp.exmail.qq.com:163.177.90.125 \
-			  --name zentao-server \
-			  --restart=always \
-			  idoop/zentao:latest
-
-
-		}
+		builtin_docker_setup 11 -p HOST_PORT:80 \
+			-e ADMINER_USER="root" -e ADMINER_PASSWD="password" \
+			-e BIND_ADDRESS="false" \
+			-v /home/docker/zentao-server/:/opt/zbox/ \
+			--add-host smtp.exmail.qq.com:163.177.90.125 \
+			--name "$docker_name" \
+			--restart=always
 
 		local docker_describe="禅道是通用的项目管理软件"
 		local docker_url="官网介绍: https://www.zentao.net/"
@@ -26903,30 +27054,18 @@ while true; do
 		  ;;
 
 	  12|qinglong)
-		local app_id="12"
 		local docker_name="qinglong"
 		local docker_img="whyour/qinglong:latest"
 		local docker_port=5700
 
-		docker_rum() {
-
-
-			docker run -d \
-			  -v /home/docker/qinglong/data:/ql/data \
-			  -p ${docker_port}:5700 \
-			  --name qinglong \
-			  --hostname qinglong \
-			  --restart=always \
-			  whyour/qinglong:latest
-
-
-		}
+		builtin_docker_setup 12 -v /home/docker/qinglong/data:/ql/data \
+			-p HOST_PORT:5700 \
+			--name "$docker_name" \
+			--hostname "$docker_name" \
+			--restart=always
 
 		local docker_describe="青龙面板是一个定时任务管理平台"
 		local docker_url="官网介绍: ${gh_proxy}github.com/whyour/qinglong"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -26968,110 +27107,72 @@ while true; do
 		  ;;
 
 	  14|easyimage)
-		local app_id="14"
 		local docker_name="easyimage"
 		local docker_img="ddsderek/easyimage:latest"
 		local docker_port=8014
-		docker_rum() {
-
-			docker run -d \
-			  --name easyimage \
-			  -p ${docker_port}:80 \
-			  -e TZ=Asia/Shanghai \
-			  -e PUID=1000 \
-			  -e PGID=1000 \
-			  -v /home/docker/easyimage/config:/app/web/config \
-			  -v /home/docker/easyimage/i:/app/web/i \
-			  --restart=always \
-			  ddsderek/easyimage:latest
-
-		}
+		builtin_docker_setup 14 --name "$docker_name" \
+			-p HOST_PORT:80 \
+			-e TZ=Asia/Shanghai \
+			-e PUID=1000 \
+			-e PGID=1000 \
+			-v /home/docker/easyimage/config:/app/web/config \
+			-v /home/docker/easyimage/i:/app/web/i \
+			--restart=always
 
 		local docker_describe="简单图床是一个简单的图床程序"
 		local docker_url="官网介绍: ${gh_proxy}github.com/icret/EasyImages2.0"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  15|emby)
-		local app_id="15"
 		local docker_name="emby"
 		local docker_img="linuxserver/emby:latest"
 		local docker_port=8015
 
-		docker_rum() {
-
-			docker run -d --name=emby --restart=always \
-				-v /home/docker/emby/config:/config \
-				-v /home/docker/emby/share1:/mnt/share1 \
-				-v /home/docker/emby/share2:/mnt/share2 \
-				-v /mnt/notify:/mnt/notify \
-				-p ${docker_port}:8096 \
-				-e UID=1000 -e GID=100 -e GIDLIST=100 \
-				linuxserver/emby:latest
-
-		}
+		builtin_docker_setup 15 --name="$docker_name" --restart=always \
+			-v /home/docker/emby/config:/config \
+			-v /home/docker/emby/share1:/mnt/share1 \
+			-v /home/docker/emby/share2:/mnt/share2 \
+			-v /mnt/notify:/mnt/notify \
+			-p HOST_PORT:8096 \
+			-e UID=1000 -e GID=100 -e GIDLIST=100
 
 
 		local docker_describe="emby是一个主从式架构的媒体服务器软件，可以用来整理服务器上的视频和音频，并将音频和视频流式传输到客户端设备"
 		local docker_url="官网介绍: https://emby.media/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  16|looking)
-		local app_id="16"
 		local docker_name="looking-glass"
 		local docker_img="wikihostinc/looking-glass-server"
 		local docker_port=8016
 
 
-		docker_rum() {
-
-			docker run -d --name looking-glass --restart=always -p ${docker_port}:80 wikihostinc/looking-glass-server
-
-		}
+		builtin_docker_setup 16 --name "$docker_name" --restart=always -p HOST_PORT:80
 
 		local docker_describe="Speedtest测速面板是一个VPS网速测试工具，多项测试功能，还可以实时监控VPS进出站流量"
 		local docker_url="官网介绍: ${gh_proxy}github.com/wikihost-opensource/als"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
 	  17|adguardhome)
 
-		local app_id="17"
 		local docker_name="adguardhome"
 		local docker_img="adguard/adguardhome"
 		local docker_port=8017
 
-		docker_rum() {
-
-			docker run -d \
-				--name adguardhome \
-				-v /home/docker/adguardhome/work:/opt/adguardhome/work \
-				-v /home/docker/adguardhome/conf:/opt/adguardhome/conf \
-				-p 53:53/tcp \
-				-p 53:53/udp \
-				-p ${docker_port}:3000/tcp \
-				--restart=always \
-				adguard/adguardhome
-
-
-		}
+		builtin_docker_setup 17 --name "$docker_name" \
+			-v /home/docker/adguardhome/work:/opt/adguardhome/work \
+			-v /home/docker/adguardhome/conf:/opt/adguardhome/conf \
+			-p 53:53/tcp \
+			-p 53:53/udp \
+			-p HOST_PORT:3000/tcp \
+			--restart=always
 
 
 		local docker_describe="AdGuardHome是一款全网广告拦截与反跟踪软件，未来将不止是一个DNS服务器。"
 		local docker_url="官网介绍: https://hub.docker.com/r/adguard/adguardhome"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -27079,27 +27180,18 @@ while true; do
 
 	  18|onlyoffice)
 
-		local app_id="18"
 		local docker_name="onlyoffice"
 		local docker_img="onlyoffice/documentserver"
 		local docker_port=8018
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:80 \
-				--restart=always \
-				--name onlyoffice \
-				-v /home/docker/onlyoffice/DocumentServer/logs:/var/log/onlyoffice  \
-				-v /home/docker/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data  \
-				 onlyoffice/documentserver
-
-
-		}
+		builtin_docker_setup 18 -p HOST_PORT:80 \
+			--restart=always \
+			--name "$docker_name" \
+			-v /home/docker/onlyoffice/DocumentServer/logs:/var/log/onlyoffice  \
+			-v /home/docker/onlyoffice/DocumentServer/data:/var/www/onlyoffice/Data
 
 		local docker_describe="onlyoffice是一款开源的在线office工具，太强大了！"
 		local docker_url="官网介绍: https://www.onlyoffice.com/"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 
@@ -27175,105 +27267,71 @@ while true; do
 		  ;;
 
 	  20|portainer)
-		local app_id="20"
 		local docker_name="portainer"
 		local docker_img="portainer/portainer"
 		local docker_port=8020
 
-		docker_rum() {
-
-			docker run -d \
-				--name portainer \
-				-p ${docker_port}:9000 \
-				-v /var/run/docker.sock:/var/run/docker.sock \
-				-v /home/docker/portainer:/data \
-				--restart=always \
-				portainer/portainer
-
-		}
+		builtin_docker_setup 20 --name "$docker_name" \
+			-p HOST_PORT:9000 \
+			-v /var/run/docker.sock:/var/run/docker.sock \
+			-v /home/docker/portainer:/data \
+			--restart=always
 
 
 		local docker_describe="portainer是一个轻量级的docker容器管理面板"
 		local docker_url="官网介绍: https://www.portainer.io/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
 
 	  21|vscode)
-		local app_id="21"
 		local docker_name="vscode-web"
 		local docker_img="codercom/code-server"
 		local docker_port=8021
 
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:8080 -v /home/docker/vscode-web:/home/coder/.local/share/code-server --name vscode-web --restart=always codercom/code-server
-
-		}
+		builtin_docker_setup 21 -p HOST_PORT:8080 -v /home/docker/vscode-web:/home/coder/.local/share/code-server --name "$docker_name" --restart=always
 
 
 		local docker_describe="VScode是一款强大的在线代码编写工具"
 		local docker_url="官网介绍: ${gh_proxy}github.com/coder/code-server"
 		local docker_use="sleep 3"
 		local docker_passwd="docker exec vscode-web cat /home/coder/.config/code-server/config.yaml"
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  22|uptime-kuma)
-		local app_id="22"
 		local docker_name="uptime-kuma"
 		local docker_img="louislam/uptime-kuma:latest"
 		local docker_port=8022
 
 
-		docker_rum() {
-
-			docker run -d \
-				--name=uptime-kuma \
-				-p ${docker_port}:3001 \
-				-v /home/docker/uptime-kuma/uptime-kuma-data:/app/data \
-				--restart=always \
-				louislam/uptime-kuma:latest
-
-		}
+		builtin_docker_setup 22 --name="$docker_name" \
+			-p HOST_PORT:3001 \
+			-v /home/docker/uptime-kuma/uptime-kuma-data:/app/data \
+			--restart=always
 
 
 		local docker_describe="Uptime Kuma 易于使用的自托管监控工具"
 		local docker_url="官网介绍: ${gh_proxy}github.com/louislam/uptime-kuma"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  23|memos)
-		local app_id="23"
 		local docker_name="memos"
 		local docker_img="neosmemo/memos:stable"
 		local docker_port=8023
 
-		docker_rum() {
-
-			docker run -d --name memos -p ${docker_port}:5230 -v /home/docker/memos:/var/opt/memos --restart=always neosmemo/memos:stable
-
-		}
+		builtin_docker_setup 23 --name "$docker_name" -p HOST_PORT:5230 -v /home/docker/memos:/var/opt/memos --restart=always
 
 		local docker_describe="Memos是一款轻量级、自托管的备忘录中心"
 		local docker_url="官网介绍: ${gh_proxy}github.com/usememos/memos"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  24|webtop)
-		local app_id="24"
+		builtin_docker_setup 24
 		local docker_name="webtop"
 		local docker_img="lscr.io/linuxserver/webtop:latest"
 		local docker_port=8024
@@ -27307,14 +27365,12 @@ while true; do
 
 		local docker_describe="webtop基于Alpine的中文版容器。若IP无法访问，请添加域名访问。"
 		local docker_url="官网介绍: https://docs.linuxserver.io/images/docker-webtop/"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 		  ;;
 
 	  25|nextcloud)
-		local app_id="25"
+		builtin_docker_setup 25
 		local docker_name="nextcloud"
 		local docker_img="nextcloud:latest"
 		local docker_port=8025
@@ -27329,13 +27385,12 @@ while true; do
 		local docker_describe="Nextcloud拥有超过 400,000 个部署，是您可以下载的最受欢迎的本地内容协作平台"
 		local docker_url="官网介绍: https://nextcloud.com/"
 		local docker_use="echo \"账号: nextcloud  密码: $rootpasswd\""
-		local docker_passwd=""
 		local app_size="3"
 		docker_app
 		  ;;
 
 	  26|qd)
-		local app_id="26"
+		builtin_docker_setup 26
 		local docker_name="qd"
 		local docker_img="qdtoday/qd:latest"
 		local docker_port=8026
@@ -27348,14 +27403,11 @@ while true; do
 
 		local docker_describe="QD-Today是一个HTTP请求定时任务自动执行框架"
 		local docker_url="官网介绍: https://qd-today.github.io/qd/zh_CN/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  27|dockge)
-		local app_id="27"
+		builtin_docker_setup 27
 		local docker_name="dockge"
 		local docker_img="louislam/dockge:latest"
 		local docker_port=8027
@@ -27368,59 +27420,38 @@ while true; do
 
 		local docker_describe="dockge是一个可视化的docker-compose容器管理面板"
 		local docker_url="官网介绍: ${gh_proxy}github.com/louislam/dockge"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  28|speedtest)
-		local app_id="28"
 		local docker_name="speedtest"
 		local docker_img="ghcr.io/librespeed/speedtest"
 		local docker_port=8028
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:8080 --name speedtest --restart=always ghcr.io/librespeed/speedtest
-
-		}
+		builtin_docker_setup 28 -p HOST_PORT:8080 --name "$docker_name" --restart=always
 
 		local docker_describe="librespeed是用Javascript实现的轻量级速度测试工具，即开即用"
 		local docker_url="官网介绍: ${gh_proxy}github.com/librespeed/speedtest"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  29|searxng)
-		local app_id="29"
 		local docker_name="searxng"
 		local docker_img="searxng/searxng"
 		local docker_port=8029
 
-		docker_rum() {
-
-			docker run -d \
-			  --name searxng \
-			  --restart=always \
-			  -p ${docker_port}:8080 \
-			  -v "/home/docker/searxng:/etc/searxng" \
-			  searxng/searxng
-
-		}
+		builtin_docker_setup 29 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:8080 \
+			-v "/home/docker/searxng:/etc/searxng"
 
 		local docker_describe="searxng是一个私有且隐私的搜索引擎站点"
 		local docker_url="官网介绍: https://hub.docker.com/r/alandoyle/searxng"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  30|photoprism)
-		local app_id="30"
+		builtin_docker_setup 30
 		local docker_name="photoprism"
 		local docker_img="photoprism/photoprism:latest"
 		local docker_port=8030
@@ -27446,140 +27477,97 @@ while true; do
 		local docker_describe="photoprism非常强大的私有相册系统"
 		local docker_url="官网介绍: https://www.photoprism.app/"
 		local docker_use="echo \"账号: admin  密码: $rootpasswd\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  31|s-pdf)
-		local app_id="31"
 		local docker_name="s-pdf"
 		local docker_img="frooodle/s-pdf:latest"
 		local docker_port=8031
 
-		docker_rum() {
-
-			docker run -d \
-				--name s-pdf \
-				--restart=always \
-				 -p ${docker_port}:8080 \
-				 -v /home/docker/s-pdf/trainingData:/usr/share/tesseract-ocr/5/tessdata \
-				 -v /home/docker/s-pdf/extraConfigs:/configs \
-				 -v /home/docker/s-pdf/logs:/logs \
-				 -e DOCKER_ENABLE_SECURITY=false \
-				 frooodle/s-pdf:latest
-		}
+		builtin_docker_setup 31 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:8080 \
+			-v /home/docker/s-pdf/trainingData:/usr/share/tesseract-ocr/5/tessdata \
+			-v /home/docker/s-pdf/extraConfigs:/configs \
+			-v /home/docker/s-pdf/logs:/logs \
+			-e DOCKER_ENABLE_SECURITY=false
 
 		local docker_describe="这是一个强大的本地托管基于 Web 的 PDF 操作工具，使用 docker，允许您对 PDF 文件执行各种操作，例如拆分合并、转换、重新组织、添加图像、旋转、压缩等。"
 		local docker_url="官网介绍: ${gh_proxy}github.com/Stirling-Tools/Stirling-PDF"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  32|drawio)
-		local app_id="32"
 		local docker_name="drawio"
 		local docker_img="jgraph/drawio"
 		local docker_port=8032
 
-		docker_rum() {
-
-			docker run -d --restart=always --name drawio -p ${docker_port}:8080 -v /home/docker/drawio:/var/lib/drawio jgraph/drawio
-
-		}
+		builtin_docker_setup 32 --restart=always --name "$docker_name" -p HOST_PORT:8080 -v /home/docker/drawio:/var/lib/drawio
 
 
 		local docker_describe="这是一个强大图表绘制软件。思维导图，拓扑图，流程图，都能画"
 		local docker_url="官网介绍: https://www.drawio.com/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  33|sun-panel)
-		local app_id="33"
 		local docker_name="sun-panel"
 		local docker_img="hslr/sun-panel"
 		local docker_port=8033
 
-		docker_rum() {
-
-			docker run -d --restart=always -p ${docker_port}:3002 \
-				-v /home/docker/sun-panel/conf:/app/conf \
-				-v /home/docker/sun-panel/uploads:/app/uploads \
-				-v /home/docker/sun-panel/database:/app/database \
-				--name sun-panel \
-				hslr/sun-panel
-
-		}
+		builtin_docker_setup 33 --restart=always -p HOST_PORT:3002 \
+			-v /home/docker/sun-panel/conf:/app/conf \
+			-v /home/docker/sun-panel/uploads:/app/uploads \
+			-v /home/docker/sun-panel/database:/app/database \
+			--name "$docker_name"
 
 		local docker_describe="Sun-Panel服务器、NAS导航面板、Homepage、浏览器首页"
 		local docker_url="官网介绍: https://doc.sun-panel.top/zh_cn/"
 		local docker_use="echo \"账号: admin@sun.cc  密码: 12345678\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  34|pingvin-share)
-		local app_id="34"
 		local docker_name="pingvin-share"
 		local docker_img="stonith404/pingvin-share"
 		local docker_port=8034
 
-		docker_rum() {
-
-			docker run -d \
-				--name pingvin-share \
-				--restart=always \
-				-p ${docker_port}:3000 \
-				-v /home/docker/pingvin-share/data:/opt/app/backend/data \
-				stonith404/pingvin-share
-		}
+		builtin_docker_setup 34 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:3000 \
+			-v /home/docker/pingvin-share/data:/opt/app/backend/data
 
 		local docker_describe="Pingvin Share 是一个可自建的文件分享平台，是 WeTransfer 的一个替代品"
 		local docker_url="官网介绍: ${gh_proxy}github.com/stonith404/pingvin-share"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  35|moments)
-		local app_id="35"
 		local docker_name="moments"
 		local docker_img="kingwrcy/moments:latest"
 		local docker_port=8035
 
-		docker_rum() {
-
-			docker run -d --restart=always \
-				-p ${docker_port}:3000 \
-				-v /home/docker/moments/data:/app/data \
-				-v /etc/localtime:/etc/localtime:ro \
-				-v /etc/timezone:/etc/timezone:ro \
-				--name moments \
-				kingwrcy/moments:latest
-		}
+		builtin_docker_setup 35 --restart=always \
+			-p HOST_PORT:3000 \
+			-v /home/docker/moments/data:/app/data \
+			-v /etc/localtime:/etc/localtime:ro \
+			-v /etc/timezone:/etc/timezone:ro \
+			--name "$docker_name"
 
 
 		local docker_describe="极简朋友圈，高仿微信朋友圈，记录你的美好生活"
 		local docker_url="官网介绍: ${gh_proxy}github.com/kingwrcy/moments?tab=readme-ov-file"
 		local docker_use="echo \"账号: admin  密码: a123456\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 
 	  36|lobe-chat)
-		local app_id="36"
+		builtin_docker_setup 36
 		local docker_name="lobe-chat"
 		local docker_img="lobehub/lobe-chat:latest"
 		local docker_port=8036
@@ -27594,30 +27582,20 @@ while true; do
 
 		local docker_describe="LobeChat聚合市面上主流的AI大模型，ChatGPT/Claude/Gemini/Groq/Ollama"
 		local docker_url="官网介绍: ${gh_proxy}github.com/lobehub/lobe-chat"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 		  ;;
 
 	  37|myip)
-		local app_id="37"
 		local docker_name="myip"
 		local docker_img="jason5ng32/myip:latest"
 		local docker_port=8037
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:18966 --name myip jason5ng32/myip:latest
-
-		}
+		builtin_docker_setup 37 -p HOST_PORT:18966 --name "$docker_name"
 
 
 		local docker_describe="是一个多功能IP工具箱，可以查看自己IP信息及连通性，用网页面板呈现"
 		local docker_url="官网介绍: ${gh_proxy}github.com/jason5ng32/MyIP/blob/main/README_ZH.md"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
@@ -27636,7 +27614,7 @@ while true; do
 			wget -O /home/docker/bililive-go/config.yml ${gh_proxy}raw.githubusercontent.com/hr3lxphr6j/bililive-go/master/config.yml > /dev/null 2>&1
 		fi
 
-		local app_id="39"
+		builtin_docker_setup 39
 		local docker_name="bililive-go"
 		local docker_img="chigusa/bililive-go"
 		local docker_port=8039
@@ -27649,26 +27627,17 @@ while true; do
 
 		local docker_describe="Bililive-go是一个支持多种直播平台的直播录制工具"
 		local docker_url="官网介绍: ${gh_proxy}github.com/hr3lxphr6j/bililive-go"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  40|webssh)
-		local app_id="40"
 		local docker_name="webssh"
 		local docker_img="jrohy/webssh"
 		local docker_port=8040
-		docker_rum() {
-			docker run -d -p ${docker_port}:5032 --restart=always --name webssh -e TZ=Asia/Shanghai jrohy/webssh
-		}
+		builtin_docker_setup 40 -p HOST_PORT:5032 --restart=always --name "$docker_name" -e TZ=Asia/Shanghai
 
 		local docker_describe="简易在线ssh连接工具和sftp工具"
 		local docker_url="官网介绍: ${gh_proxy}github.com/Jrohy/webssh"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
@@ -27700,7 +27669,7 @@ while true; do
 
 
 	  42|nexterm)
-		local app_id="42"
+		builtin_docker_setup 42
 		local docker_name="nexterm"
 		local docker_img="germannewsmaker/nexterm:latest"
 		local docker_port=8042
@@ -27720,14 +27689,11 @@ while true; do
 
 		local docker_describe="nexterm是一款强大的在线SSH/VNC/RDP连接工具。"
 		local docker_url="官网介绍: ${gh_proxy}github.com/gnmyt/Nexterm"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  43|hbbs)
-		local app_id="43"
+		builtin_docker_setup 43
 		local docker_name="hbbs"
 		local docker_img="rustdesk/rustdesk-server"
 		local docker_port=0000
@@ -27743,12 +27709,11 @@ while true; do
 		local docker_url="官网介绍: https://rustdesk.com/zh-cn/"
 		local docker_use="docker logs hbbs"
 		local docker_passwd="echo \"把你的IP和key记录下，会在远程桌面客户端中用到。去44选项装中继端吧！\""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  44|hbbr)
-		local app_id="44"
+		builtin_docker_setup 44
 		local docker_name="hbbr"
 		local docker_img="rustdesk/rustdesk-server"
 		local docker_port=0000
@@ -27762,54 +27727,35 @@ while true; do
 		local docker_describe="rustdesk开源的远程桌面(中继端)，类似自己的向日葵私服。"
 		local docker_url="官网介绍: https://rustdesk.com/zh-cn/"
 		local docker_use="echo \"前往官网下载远程桌面的客户端: https://rustdesk.com/zh-cn/\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  45|registry)
-		local app_id="45"
 		local docker_name="registry"
 		local docker_img="registry:2"
 		local docker_port=8045
 
-		docker_rum() {
-
-			docker run -d \
-				-p ${docker_port}:5000 \
-				--name registry \
-				-v /home/docker/registry:/var/lib/registry \
-				-e REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io \
-				--restart=always \
-				registry:2
-
-		}
+		builtin_docker_setup 45 -p HOST_PORT:5000 \
+			--name "$docker_name" \
+			-v /home/docker/registry:/var/lib/registry \
+			-e REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io \
+			--restart=always
 
 		local docker_describe="Docker Registry 是一个用于存储和分发 Docker 镜像的服务。"
 		local docker_url="官网介绍: https://hub.docker.com/_/registry"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 		  ;;
 
 	  46|ghproxy)
-		local app_id="46"
 		local docker_name="ghproxy"
 		local docker_img="wjqserver/ghproxy:latest"
 		local docker_port=8046
 
-		docker_rum() {
-
-			docker run -d --name ghproxy --restart=always -p ${docker_port}:8080 -v /home/docker/ghproxy/config:/data/ghproxy/config wjqserver/ghproxy:latest
-
-		}
+		builtin_docker_setup 46 --name "$docker_name" --restart=always -p HOST_PORT:8080 -v /home/docker/ghproxy/config:/data/ghproxy/config
 
 		local docker_describe="使用Go实现的GHProxy，用于加速部分地区Github仓库的拉取。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/WJQSERVER-STUDIO/ghproxy"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
@@ -27854,32 +27800,21 @@ while true; do
 		  ;;
 
 	  48|node-exporter)
-		local app_id="48"
 		local docker_name="node-exporter"
 		local docker_img="prom/node-exporter"
 		local docker_port=8048
 
-		docker_rum() {
-
-			docker run -d \
-				--name=node-exporter \
-				-p ${docker_port}:9100 \
-				--restart=always \
-				prom/node-exporter
-
-
-		}
+		builtin_docker_setup 48 --name="$docker_name" \
+			-p HOST_PORT:9100 \
+			--restart=always
 
 		local docker_describe="这是一个普罗米修斯的主机数据采集组件，请部署在被监控主机上。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/prometheus/node_exporter"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  49|cadvisor)
-		local app_id="49"
+		builtin_docker_setup 49
 		local docker_name="cadvisor"
 		local docker_img="gcr.io/cadvisor/cadvisor:latest"
 		local docker_port=8049
@@ -27902,32 +27837,21 @@ while true; do
 
 		local docker_describe="这是一个普罗米修斯的容器数据采集组件，请部署在被监控主机上。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/google/cadvisor"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  50|changedetection)
-		local app_id="50"
 		local docker_name="changedetection"
 		local docker_img="dgtlmoon/changedetection.io:latest"
 		local docker_port=8050
 
-		docker_rum() {
-
-			docker run -d --restart=always -p ${docker_port}:5000 \
-				-v /home/docker/datastore:/datastore \
-				--name changedetection dgtlmoon/changedetection.io:latest
-
-		}
+		builtin_docker_setup 50 --restart=always -p HOST_PORT:5000 \
+			-v /home/docker/datastore:/datastore \
+			--name "$docker_name"
 
 		local docker_describe="这是一款网站变化检测、补货监控和通知的小工具"
 		local docker_url="官网介绍: ${gh_https_url}github.com/dgtlmoon/changedetection.io"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
@@ -27941,45 +27865,30 @@ while true; do
 
 
 	  52|dpanel)
-		local app_id="52"
 		local docker_name="dpanel"
 		local docker_img="dpanel/dpanel:lite"
 		local docker_port=8052
 
-		docker_rum() {
-
-			docker run -d --name dpanel --restart=always \
-				-p ${docker_port}:8080 -e APP_NAME=dpanel \
-				-v /var/run/docker.sock:/var/run/docker.sock \
-				-v /home/docker/dpanel:/dpanel \
-				dpanel/dpanel:lite
-
-		}
+		builtin_docker_setup 52 --name "$docker_name" --restart=always \
+			-p HOST_PORT:8080 -e APP_NAME=dpanel \
+			-v /var/run/docker.sock:/var/run/docker.sock \
+			-v /home/docker/dpanel:/dpanel
 
 		local docker_describe="Docker可视化面板系统，提供完善的docker管理功能。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/donknap/dpanel"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  53|llama3)
-		local app_id="53"
 		local docker_name="ollama"
 		local docker_img="ghcr.io/open-webui/open-webui:ollama"
 		local docker_port=8053
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:8080 -v /home/docker/ollama:/root/.ollama -v /home/docker/ollama/open-webui:/app/backend/data --name ollama --restart=always ghcr.io/open-webui/open-webui:ollama
-
-		}
+		builtin_docker_setup 53 -p HOST_PORT:8080 -v /home/docker/ollama:/root/.ollama -v /home/docker/ollama/open-webui:/app/backend/data --name "$docker_name" --restart=always
 
 		local docker_describe="OpenWebUI一款大语言模型网页框架，接入全新的llama3大语言模型"
 		local docker_url="官网介绍: ${gh_https_url}github.com/open-webui/open-webui"
 		local docker_use="docker exec ollama ollama run llama3.2:1b"
-		local docker_passwd=""
 		local app_size="5"
 		docker_app
 		  ;;
@@ -28017,21 +27926,15 @@ while true; do
 		  ;;
 
 	  57|deepseek)
-		local app_id="57"
 		local docker_name="ollama"
 		local docker_img="ghcr.io/open-webui/open-webui:ollama"
 		local docker_port=8053
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:8080 -v /home/docker/ollama:/root/.ollama -v /home/docker/ollama/open-webui:/app/backend/data --name ollama --restart=always ghcr.io/open-webui/open-webui:ollama
-
-		}
+		builtin_docker_setup 57 -p HOST_PORT:8080 -v /home/docker/ollama:/root/.ollama -v /home/docker/ollama/open-webui:/app/backend/data --name "$docker_name" --restart=always
 
 		local docker_describe="OpenWebUI一款大语言模型网页框架，接入全新的DeepSeek R1大语言模型"
 		local docker_url="官网介绍: ${gh_https_url}github.com/open-webui/open-webui"
 		local docker_use="docker exec ollama ollama run deepseek-r1:1.5b"
-		local docker_passwd=""
 		local app_size="5"
 		docker_app
 		  ;;
@@ -28209,7 +28112,7 @@ while true; do
 		  ;;
 
 	  61|libretranslate)
-		local app_id="61"
+		builtin_docker_setup 61
 		local docker_name="libretranslate"
 		local docker_img="libretranslate/libretranslate:latest"
 		local docker_port=8061
@@ -28226,8 +28129,6 @@ while true; do
 
 		local docker_describe="免费开源机器翻译 API，完全自托管，它的翻译引擎由开源Argos Translate库提供支持。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/LibreTranslate/LibreTranslate"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="5"
 		docker_app
 		  ;;
@@ -28274,46 +28175,33 @@ while true; do
 
 
 	  63|open-webui)
-		local app_id="63"
 		local docker_name="open-webui"
 		local docker_img="ghcr.io/open-webui/open-webui:main"
 		local docker_port=8063
 
-		docker_rum() {
-
-			docker run -d -p ${docker_port}:8080 -v /home/docker/open-webui:/app/backend/data --name open-webui --restart=always ghcr.io/open-webui/open-webui:main
-
-		}
+		builtin_docker_setup 63 -p HOST_PORT:8080 -v /home/docker/open-webui:/app/backend/data --name "$docker_name" --restart=always
 
 		local docker_describe="OpenWebUI一款大语言模型网页框架，官方精简版本，支持各大模型API接入"
 		local docker_url="官网介绍: ${gh_https_url}github.com/open-webui/open-webui"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="3"
 		docker_app
 		  ;;
 
 	  64|it-tools)
-		local app_id="64"
 		local docker_name="it-tools"
 		local docker_img="corentinth/it-tools:latest"
 		local docker_port=8064
 
-		docker_rum() {
-			docker run -d --name it-tools --restart=always -p ${docker_port}:80 corentinth/it-tools:latest
-		}
+		builtin_docker_setup 64 --name "$docker_name" --restart=always -p HOST_PORT:80
 
 		local docker_describe="对开发人员和 IT 工作者来说非常有用的工具"
 		local docker_url="官网介绍: ${gh_https_url}github.com/CorentinTh/it-tools"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  65|n8n)
-		local app_id="65"
+		builtin_docker_setup 65
 		local docker_name="n8n"
 		local docker_img="docker.n8n.io/n8nio/n8n"
 		local docker_port=8065
@@ -28341,9 +28229,6 @@ while true; do
 
 		local docker_describe="是一款功能强大的自动化工作流平台"
 		local docker_url="官网介绍: ${gh_https_url}github.com/n8n-io/n8n"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
@@ -28353,50 +28238,37 @@ while true; do
 
 
 	  67|ddns)
-		local app_id="67"
 		local docker_name="ddns-go"
 		local docker_img="jeessy/ddns-go"
 		local docker_port=8067
 
-		docker_rum() {
-			docker run -d \
-				--name ddns-go \
-				--restart=always \
-				-p ${docker_port}:9876 \
-				-v /home/docker/ddns-go:/root \
-				jeessy/ddns-go
-
-		}
+		builtin_docker_setup 67 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:9876 \
+			-v /home/docker/ddns-go:/root
 
 		local docker_describe="自动将你的公网 IP（IPv4/IPv6）实时更新到各大 DNS 服务商，实现动态域名解析。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/jeessy2/ddns-go"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 	  68|allinssl)
-		local app_id="68"
 		local docker_name="allinssl"
 		local docker_img="allinssl/allinssl:latest"
 		local docker_port=8068
 
-		docker_rum() {
-			docker run -d --name allinssl -p ${docker_port}:8888 -v /home/docker/allinssl/data:/www/allinssl/data -e ALLINSSL_USER=allinssl -e ALLINSSL_PWD=allinssldocker -e ALLINSSL_URL=allinssl allinssl/allinssl:latest
-		}
+		builtin_docker_setup 68 --name "$docker_name" -p HOST_PORT:8888 -v /home/docker/allinssl/data:/www/allinssl/data -e ALLINSSL_USER=allinssl -e ALLINSSL_PWD=allinssldocker -e ALLINSSL_URL=allinssl
 
 		local docker_describe="开源免费的 SSL 证书自动化管理平台"
 		local docker_url="官网介绍: https://allinssl.com"
 		local docker_use="echo \"安全入口: /allinssl\""
 		local docker_passwd="echo \"用户名: allinssl  密码: allinssldocker\""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  69|sftpgo)
-		local app_id="69"
+		builtin_docker_setup 69
 		local docker_name="sftpgo"
 		local docker_img="drakkan/sftpgo:latest"
 		local docker_port=8069
@@ -28420,15 +28292,12 @@ while true; do
 
 		local docker_describe="开源免费随时随地SFTP FTP WebDAV 文件传输工具"
 		local docker_url="官网介绍: https://sftpgo.com/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  70|astrbot)
-		local app_id="70"
+		builtin_docker_setup 70
 		local docker_name="astrbot"
 		local docker_img="soulter/astrbot:latest"
 		local docker_port=8070
@@ -28453,14 +28322,12 @@ while true; do
 		local docker_describe="开源AI聊天机器人框架，支持微信，QQ，TG接入AI大模型"
 		local docker_url="官网介绍: https://astrbot.app/"
 		local docker_use="echo \"用户名: astrbot  密码: astrbot\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  71|navidrome)
-		local app_id="71"
+		builtin_docker_setup 71
 		local docker_name="navidrome"
 		local docker_img="deluan/navidrome:latest"
 		local docker_port=8071
@@ -28481,36 +28348,23 @@ while true; do
 
 		local docker_describe="是一个轻量、高性能的音乐流媒体服务器"
 		local docker_url="官网介绍: https://www.navidrome.org/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 		  ;;
 
 
 	  72|bitwarden)
 
-		local app_id="72"
 		local docker_name="bitwarden"
 		local docker_img="vaultwarden/server"
 		local docker_port=8072
 
-		docker_rum() {
-
-			docker run -d \
-				--name bitwarden \
-				--restart=always \
-				-p ${docker_port}:80 \
-				-v /home/docker/bitwarden/data:/data \
-				vaultwarden/server
-
-		}
+		builtin_docker_setup 72 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:80 \
+			-v /home/docker/bitwarden/data:/data
 
 		local docker_describe="一个你可以控制数据的密码管理器"
 		local docker_url="官网介绍: https://bitwarden.com/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 
@@ -28520,7 +28374,7 @@ while true; do
 
 	  73|libretv)
 
-		local app_id="73"
+		builtin_docker_setup 73
 		local docker_name="libretv"
 		local docker_img="bestzwei/libretv:latest"
 		local docker_port=8073
@@ -28540,9 +28394,6 @@ while true; do
 
 		local docker_describe="免费在线视频搜索与观看平台"
 		local docker_url="官网介绍: ${gh_https_url}github.com/LibreSpark/LibreTV"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -28603,28 +28454,17 @@ while true; do
 
 	  75|melody)
 
-		local app_id="75"
 		local docker_name="melody"
 		local docker_img="foamzou/melody:latest"
 		local docker_port=8075
 
-		docker_rum() {
-
-			docker run -d \
-			  --name melody \
-			  --restart=always \
-			  -p ${docker_port}:5566 \
-			  -v /home/docker/melody/.profile:/app/backend/.profile \
-			  foamzou/melody:latest
-
-
-		}
+		builtin_docker_setup 75 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:5566 \
+			-v /home/docker/melody/.profile:/app/backend/.profile
 
 		local docker_describe="你的音乐精灵，旨在帮助你更好地管理音乐。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/foamzou/melody"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 
@@ -28633,24 +28473,16 @@ while true; do
 
 	  76|dosgame)
 
-		local app_id="76"
 		local docker_name="dosgame"
 		local docker_img="oldiy/dosgame-web-docker:latest"
 		local docker_port=8076
 
-		docker_rum() {
-			docker run -d \
-				--name dosgame \
-				--restart=always \
-				-p ${docker_port}:262 \
-				oldiy/dosgame-web-docker:latest
-
-		}
+		builtin_docker_setup 76 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:262
 
 		local docker_describe="是一个中文DOS游戏合集网站"
 		local docker_url="官网介绍: ${gh_https_url}github.com/rwv/chinese-dos-games"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 
@@ -28659,7 +28491,7 @@ while true; do
 
 	  77|xunlei)
 
-		local app_id="77"
+		builtin_docker_setup 77
 		local docker_name="xunlei"
 		local docker_img="cnk3x/xunlei"
 		local docker_port=8077
@@ -28685,8 +28517,6 @@ while true; do
 		local docker_describe="迅雷你的离线高速BT磁力下载工具"
 		local docker_url="官网介绍: ${gh_https_url}github.com/cnk3x/xunlei"
 		local docker_use="echo \"手机登录迅雷，再输入邀请码，邀请码: 迅雷牛通\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -28723,7 +28553,7 @@ while true; do
 
 	  79|beszel)
 
-		local app_id="79"
+		builtin_docker_setup 79
 		local docker_name="beszel"
 		local docker_img="henrygd/beszel"
 		local docker_port=8079
@@ -28742,9 +28572,6 @@ while true; do
 
 		local docker_describe="Beszel轻量易用的服务器监控"
 		local docker_url="官网介绍: https://beszel.dev/zh/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -28889,7 +28716,7 @@ while true; do
 
 	  82|gpt-load)
 
-		local app_id="82"
+		builtin_docker_setup 82
 		local docker_name="gpt-load"
 		local docker_img="tbphp/gpt-load:latest"
 		local docker_port=8082
@@ -28909,9 +28736,6 @@ while true; do
 
 		local docker_describe="高性能AI接口透明代理服务"
 		local docker_url="官网介绍: https://www.gpt-load.com/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -28920,7 +28744,7 @@ while true; do
 
 	  83|komari)
 
-		local app_id="83"
+		builtin_docker_setup 83
 		local docker_name="komari"
 		local docker_img="ghcr.io/komari-monitor/komari:latest"
 		local docker_port=8083
@@ -28940,9 +28764,6 @@ while true; do
 
 		local docker_describe="轻量级的自托管服务器监控工具"
 		local docker_url="官网介绍: ${gh_https_url}github.com/komari-monitor/komari/tree/main"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -28951,7 +28772,7 @@ while true; do
 
 	  84|wallos)
 
-		local app_id="84"
+		builtin_docker_setup 84
 		local docker_name="wallos"
 		local docker_img="bellamy/wallos:latest"
 		local docker_port=8084
@@ -28971,9 +28792,6 @@ while true; do
 
 		local docker_describe="开源个人订阅追踪器，可用于财务管理"
 		local docker_url="官网介绍: ${gh_https_url}github.com/ellite/Wallos"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29023,7 +28841,7 @@ while true; do
 
 	  86|jellyfin)
 
-		local app_id="86"
+		builtin_docker_setup 86
 		local docker_name="jellyfin"
 		local docker_img="jellyfin/jellyfin"
 		local docker_port=8086
@@ -29049,9 +28867,6 @@ while true; do
 
 		local docker_describe="是一款开源媒体服务器软件"
 		local docker_url="官网介绍: https://jellyfin.org/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29059,27 +28874,18 @@ while true; do
 
 	  87|synctv)
 
-		local app_id="87"
 		local docker_name="synctv"
 		local docker_img="synctvorg/synctv"
 		local docker_port=8087
 
-		docker_rum() {
-
-			docker run -d \
-				--name synctv \
-				-v /home/docker/synctv:/root/.synctv \
-				-p ${docker_port}:8080 \
-				--restart=always \
-				synctvorg/synctv
-
-		}
+		builtin_docker_setup 87 --name "$docker_name" \
+			-v /home/docker/synctv:/root/.synctv \
+			-p HOST_PORT:8080 \
+			--restart=always
 
 		local docker_describe="远程一起观看电影和直播的程序。它提供了同步观影、直播、聊天等功能"
 		local docker_url="官网介绍: ${gh_https_url}github.com/synctv-org/synctv"
 		local docker_use="echo \"初始账号和密码: root  登陆后请及时修改登录密码\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29087,29 +28893,20 @@ while true; do
 
 	  88|owncast)
 
-		local app_id="88"
 		local docker_name="owncast"
 		local docker_img="owncast/owncast:latest"
 		local docker_port=8088
 
-		docker_rum() {
-
-			docker run -d \
-				--name owncast \
-				-p ${docker_port}:8080 \
-				-p 1935:1935 \
-				-v /home/docker/owncast/data:/app/data \
-				--restart=always \
-				owncast/owncast:latest
-
-
-		}
+		builtin_docker_setup 88 --name "$docker_name" \
+			-p HOST_PORT:8080 \
+			-p 1935:1935 \
+			-v /home/docker/owncast/data:/app/data \
+			--restart=always
 
 		local docker_describe="开源、免费的自建直播平台"
 		local docker_url="官网介绍: https://owncast.online"
 		local docker_use="echo \"访问地址后面带 /admin 访问管理员页面\""
 		local docker_passwd="echo \"初始账号: admin  初始密码: abc123  登陆后请及时修改登录密码\""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29118,27 +28915,19 @@ while true; do
 
 	  89|file-code-box)
 
-		local app_id="89"
 		local docker_name="file-code-box"
 		local docker_img="lanol/filecodebox:latest"
 		local docker_port=8089
 
-		docker_rum() {
-
-			docker run -d \
-			  --name file-code-box \
-			  -p ${docker_port}:12345 \
-			  -v /home/docker/file-code-box/data:/app/data \
-			  --restart=always \
-			  lanol/filecodebox:latest
-
-		}
+		builtin_docker_setup 89 --name "$docker_name" \
+			-p HOST_PORT:12345 \
+			-v /home/docker/file-code-box/data:/app/data \
+			--restart=always
 
 		local docker_describe="匿名口令分享文本和文件，像拿快递一样取文件"
 		local docker_url="官网介绍: ${gh_https_url}github.com/vastsa/FileCodeBox"
 		local docker_use="echo \"访问地址后面带 /#/admin 访问管理员页面\""
 		local docker_passwd="echo \"管理员密码: FileCodeBox2023\""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29148,7 +28937,7 @@ while true; do
 
 	  90|matrix)
 
-		local app_id="90"
+		builtin_docker_setup 90
 		local docker_name="matrix"
 		local docker_img="matrixdotorg/synapse:latest"
 		local docker_port=8090
@@ -29192,9 +28981,6 @@ while true; do
 
 		local docker_describe="Matrix是一个去中心化的聊天协议"
 		local docker_url="官网介绍: https://matrix.org/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29251,36 +29037,27 @@ while true; do
 
 	  92|filebrowser)
 
-		local app_id="92"
 		local docker_name="filebrowser"
 		local docker_img="hurlenko/filebrowser"
 		local docker_port=8092
 
-		docker_rum() {
-
-			docker run -d \
-				--name filebrowser \
-				--restart=always \
-				-p ${docker_port}:8080 \
-				-v /home/docker/filebrowser/data:/data \
-				-v /home/docker/filebrowser/config:/config \
-				-e FB_BASEURL=/filebrowser \
-				hurlenko/filebrowser
-
-		}
+		builtin_docker_setup 92 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:8080 \
+			-v /home/docker/filebrowser/data:/data \
+			-v /home/docker/filebrowser/config:/config \
+			-e FB_BASEURL=/filebrowser
 
 		local docker_describe="是一个基于Web的文件管理器"
 		local docker_url="官网介绍: https://filebrowser.org/"
 		local docker_use="docker logs filebrowser"
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
 
 	93|dufs)
 
-		local app_id="93"
+		builtin_docker_setup 93
 		local docker_name="dufs"
 		local docker_img="sigoden/dufs"
 		local docker_port=8093
@@ -29298,16 +29075,13 @@ while true; do
 
 		local docker_describe="极简静态文件服务器，支持上传下载"
 		local docker_url="官网介绍: ${gh_https_url}github.com/sigoden/dufs"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		;;
 
 	94|gopeed)
 
-		local app_id="94"
+		builtin_docker_setup 94
 		local docker_name="gopeed"
 		local docker_img="liwei2633/gopeed"
 		local docker_port=8094
@@ -29329,9 +29103,6 @@ while true; do
 
 		local docker_describe="分布式高速下载工具，支持多种协议"
 		local docker_url="官网介绍: ${gh_https_url}github.com/GopeedLab/gopeed"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		;;
@@ -29442,7 +29213,7 @@ while true; do
 
 	97|wgs)
 
-		local app_id="97"
+		builtin_docker_setup 97
 		local docker_name="wireguard"
 		local docker_img="lscr.io/linuxserver/wireguard:latest"
 		local docker_port=8097
@@ -29539,9 +29310,6 @@ while true; do
 
 		local docker_describe="现代化、高性能的虚拟专用网络工具"
 		local docker_url="官网介绍: https://www.wireguard.com/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		;;
@@ -29549,7 +29317,7 @@ while true; do
 
 	98|wgc)
 
-		local app_id="98"
+		builtin_docker_setup 98
 		local docker_name="wireguardc"
 		local docker_img="kjlion/wireguard:alpine"
 		local docker_port=51820
@@ -29609,9 +29377,6 @@ while true; do
 
 		local docker_describe="现代化、高性能的虚拟专用网络工具"
 		local docker_url="官网介绍: https://www.wireguard.com/"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		;;
@@ -29675,29 +29440,21 @@ while true; do
 
 	100|syncthing)
 
-		local app_id="100"
 		local docker_name="syncthing"
 		local docker_img="syncthing/syncthing:latest"
 		local docker_port=8100
 
-		docker_rum() {
-			docker run -d \
-			  --name=syncthing \
-			  --hostname=my-syncthing \
-			  --restart=always \
-			  -p ${docker_port}:8384 \
-			  -p 22000:22000/tcp \
-			  -p 22000:22000/udp \
-			  -p 21027:21027/udp \
-			  -v /home/docker/syncthing:/var/syncthing \
-			  syncthing/syncthing:latest
-		}
+		builtin_docker_setup 100 --name="$docker_name" \
+			--hostname=my-syncthing \
+			--restart=always \
+			-p HOST_PORT:8384 \
+			-p 22000:22000/tcp \
+			-p 22000:22000/udp \
+			-p 21027:21027/udp \
+			-v /home/docker/syncthing:/var/syncthing
 
 		local docker_describe="开源的点对点文件同步工具，类似于 Dropbox、Resilio Sync，但完全去中心化。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/syncthing/syncthing"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		;;
@@ -29746,26 +29503,17 @@ while true; do
 
 	  102|vocechat)
 
-		local app_id="102"
 		local docker_name="vocechat-server"
 		local docker_img="privoce/vocechat-server:latest"
 		local docker_port=8102
 
-		docker_rum() {
-
-			docker run -d --restart=always \
-			  -p ${docker_port}:3000 \
-			  --name vocechat-server \
-			  -v /home/docker/vocechat/data:/home/vocechat-server/data \
-			  privoce/vocechat-server:latest
-
-		}
+		builtin_docker_setup 102 --restart=always \
+			-p HOST_PORT:3000 \
+			--name "$docker_name" \
+			-v /home/docker/vocechat/data:/home/vocechat-server/data
 
 		local docker_describe="是一款支持独立部署的个人云社交媒体聊天服务"
 		local docker_url="官网介绍: ${gh_https_url}github.com/Privoce/vocechat-web"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29818,7 +29566,7 @@ while true; do
 
 	  105|siyuan)
 
-		local app_id="105"
+		builtin_docker_setup 105
 		local docker_name="siyuan"
 		local docker_img="b3log/siyuan"
 		local docker_port=8105
@@ -29842,9 +29590,6 @@ while true; do
 
 		local docker_describe="思源笔记是一款隐私优先的知识管理系统"
 		local docker_url="官网介绍: ${gh_https_url}github.com/siyuan-note/siyuan"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29852,26 +29597,16 @@ while true; do
 
 	  106|drawnix)
 
-		local app_id="106"
 		local docker_name="drawnix"
 		local docker_img="pubuzhixing/drawnix"
 		local docker_port=8106
 
-		docker_rum() {
-
-			docker run -d \
-			   --restart=always  \
-			   --name drawnix \
-			   -p ${docker_port}:80 \
-			  pubuzhixing/drawnix
-
-		}
+		builtin_docker_setup 106 --restart=always  \
+			--name "$docker_name" \
+			-p HOST_PORT:80
 
 		local docker_describe="是一款强大的开源白板工具，集成思维导图、流程图等。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/plait-board/drawnix"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29879,34 +29614,24 @@ while true; do
 
 	  107|pansou)
 
-		local app_id="107"
 		local docker_name="pansou"
 		local docker_img="ghcr.io/fish2018/pansou-web"
 		local docker_port=8107
 
-		docker_rum() {
-
-			docker run -d \
-			  --name pansou \
-			  --restart=always \
-			  -p ${docker_port}:80 \
-			  -v /home/docker/pansou/data:/app/data \
-			  -v /home/docker/pansou/logs:/app/logs \
-			  -e ENABLED_PLUGINS="hunhepan,jikepan,panwiki,pansearch,panta,qupansou,
+		builtin_docker_setup 107 --name "$docker_name" \
+			--restart=always \
+			-p HOST_PORT:80 \
+			-v /home/docker/pansou/data:/app/data \
+			-v /home/docker/pansou/logs:/app/logs \
+			-e ENABLED_PLUGINS="hunhepan,jikepan,panwiki,pansearch,panta,qupansou,
 susu,thepiratebay,wanou,xuexizhinan,panyq,zhizhen,labi,muou,ouge,shandian,
 duoduo,huban,cyg,erxiao,miaoso,fox4k,pianku,clmao,wuji,cldi,xiaozhang,
 libvio,leijing,xb6v,xys,ddys,hdmoli,yuhuage,u3c3,javdb,clxiong,jutoushe,
 sdso,xiaoji,xdyh,haisou,bixin,djgou,nyaa,xinjuc,aikanzy,qupanshe,xdpan,
-discourse,yunsou,ahhhhfs,nsgame,gying" \
-			  ghcr.io/fish2018/pansou-web
-
-		}
+discourse,yunsou,ahhhhfs,nsgame,gying"
 
 		local docker_describe="PanSou是一个高性能的网盘资源搜索API服务。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/fish2018/pansou"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -29955,30 +29680,19 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 
 	  109|zfile)
 
-		local app_id="109"
 		local docker_name="zfile"
 		local docker_img="zhaojun1998/zfile:latest"
 		local docker_port=8109
 
-		docker_rum() {
-
-
-			docker run -d --name=zfile --restart=always \
-				-p ${docker_port}:8080 \
-				-v /home/docker/zfile/db:/root/.zfile-v4/db \
-				-v /home/docker/zfile/logs:/root/.zfile-v4/logs \
-				-v /home/docker/zfile/file:/data/file \
-				-v /home/docker/zfile/application.properties:/root/.zfile-v4/application.properties \
-				zhaojun1998/zfile:latest
-
-
-		}
+		builtin_docker_setup 109 --name="$docker_name" --restart=always \
+			-p HOST_PORT:8080 \
+			-v /home/docker/zfile/db:/root/.zfile-v4/db \
+			-v /home/docker/zfile/logs:/root/.zfile-v4/logs \
+			-v /home/docker/zfile/file:/data/file \
+			-v /home/docker/zfile/application.properties:/root/.zfile-v4/application.properties
 
 		local docker_describe="是一个适用于个人或小团队的在线网盘程序。"
 		local docker_url="官网介绍: ${gh_https_url}github.com/zfile-dev/zfile"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -30026,24 +29740,16 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 
 	  111|convertx)
 
-		local app_id="111"
 		local docker_name="convertx"
 		local docker_img="ghcr.io/c4illin/convertx:latest"
 		local docker_port=8111
 
-		docker_rum() {
-
-			docker run -d --name=${docker_name} --restart=always \
-				-p ${docker_port}:3000 \
-				-v /home/docker/convertx:/app/data \
-				${docker_img}
-
-		}
+		builtin_docker_setup 111 --name="$docker_name" --restart=always \
+			-p HOST_PORT:3000 \
+			-v /home/docker/convertx:/app/data
 
 		local docker_describe="是一个功能强大的多格式文件转换工具（支持文档、图像、音频视频等）强烈建议添加域名访问"
 		local docker_url="项目地址: ${gh_https_url}github.com/c4illin/ConvertX"
-		local docker_use=""
-		local docker_passwd=""
 		local app_size="2"
 		docker_app
 
@@ -30052,7 +29758,7 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 
 	  112|lucky)
 
-		local app_id="112"
+		builtin_docker_setup 112
 		local docker_name="lucky"
 		local docker_img="gdy666/lucky:v2"
 		# 由于 Lucky 使用 host 网络模式，这里的端口仅作记录/说明参考，实际由应用自身控制（默认16601）
@@ -30075,8 +29781,6 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 		local docker_describe="Lucky 是一个大内网穿透及端口转发管理工具，支持 DDNS、反向代理、WOL 等功能。"
 		local docker_url="项目地址: ${gh_https_url}github.com/gdy666/lucky"
 		local docker_use="echo \"默认账号密码: 666\""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -30084,7 +29788,7 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 
 	  113|firefox)
 
-		local app_id="113"
+		builtin_docker_setup 113
 		local docker_name="firefox"
 		local docker_img="jlesage/firefox:latest"
 		local docker_port=8113
@@ -30104,9 +29808,6 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 
 		local docker_describe="是一个运行在 Docker 中的 Firefox 浏览器，支持通过网页直接访问桌面版浏览器界面。"
 		local docker_url="项目地址: ${gh_https_url}github.com/jlesage/docker-firefox"
-		local docker_use=""
-		local docker_passwd=""
-		local app_size="1"
 		docker_app
 
 		  ;;
@@ -30269,7 +29970,8 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 		  kejilion
 		  ;;
 	  *)
-		refresh_apps_catalog || return 1
+		# 直接指定应用时入口已经刷新过，只有在菜单等待选择后才需重新拉取。
+		[ "$from_menu" = 0 ] || refresh_apps_catalog || return 1
 		local custom_app
 		if custom_app=$(resolve_app_config "$sub_choice"); then
 			if [ "${KJ_APP_CONCURRENCY:-}" = "1" ]; then
@@ -30279,14 +29981,12 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 			fi
 		else
 			echo -e "${gl_hong}错误: 未找到编号为 ${sub_choice} 的应用配置${gl_bai}"
+			if [[ ${KJ_APP_NONINTERACTIVE:-} == 1 || ${KJ_APP_INTERACTIVE:-} == 1 ]]; then return 1; fi
 		fi
 		  ;;
 	esac
 	local app_action_status=$?
-	if [ "${KJ_APP_NONINTERACTIVE:-}" = "1" ]; then
-		return "$app_action_status"
-	fi
-	if [ "${KJ_APP_INTERACTIVE:-}" = "1" ]; then
+	if [ "${KJ_APP_NONINTERACTIVE:-}" = "1" ] || [ "${KJ_APP_INTERACTIVE:-}" = "1" ]; then
 		return "$app_action_status"
 	fi
 	break_end
@@ -30297,7 +29997,7 @@ done
 
 kpanel_menu() {
 	clear
-	cd ~
+	cd ~ || return 1
 	echo -e "${gl_kjlan}正在更新应用列表请稍等……${gl_bai}"
 	refresh_apps_catalog || return 1
 
@@ -30514,7 +30214,7 @@ switch_mirror() {
 
 	# 获取用户国家
 	local country
-	country=$(curl -s ipinfo.io/country)
+	country=$(curl -fs --max-time 5 --max-filesize 64 https://ipinfo.io/country)
 
 	echo "检测到国家：$country"
 
@@ -33917,8 +33617,8 @@ kpanel_network_operations_require() {
 }
 
 kpanel_network_operations_port_usage() {
-	local temporary total truncated=false version line hex count=0
-	kpanel_network_operations_require false ss awk wc sha256sum od tr mktemp || return $?
+	local temporary total truncated=false version ports
+	kpanel_network_operations_require false ss awk wc sha256sum mktemp || return $?
 	[ "$#" -eq 0 ] || {
 		kpanel_network_operations_error "port-usage list 不接受额外参数"
 		kpanel_network_operations_emit failed
@@ -33936,27 +33636,37 @@ kpanel_network_operations_port_usage() {
 		return 1
 	fi
 	if ! kpanel_system_resource_file_within_bounds "$temporary" 4194304 4096 ||
-		! awk 'length($0) > 4096 { exit 1 }' "$temporary"; then
+		! total=$(LC_ALL=C awk '!length || length > 4096 || /\r/ { exit 1 } END { print NR+0 }' "$temporary"); then
 		rm -f -- "$temporary"
-		kpanel_network_operations_error "端口占用结果超过协议上限"
+		kpanel_network_operations_error "端口占用结果无效或超过协议上限"
 		kpanel_network_operations_emit failed
 		return 1
 	fi
-	total="$(awk 'END { print NR + 0 }' "$temporary")" || total=0
+	# 按字节批量编码，完整快照仍用于版本校验，成功后再输出回执。
+	if ! version=$(sha256sum < "$temporary") || ! [[ ${version%% *} =~ ^[0-9a-f]{64}$ ]] ||
+		! ports=$(LC_ALL=C awk '
+			BEGIN { for (i=1; i<256; i++) hex[sprintf("%c",i)] = sprintf("%02x",i) }
+			NR > 512 { exit }
+			{
+				printf "KPANEL_NETWORK_OPERATIONS_PORT_HEX="
+				for (i=1; i<=length; i++) {
+					c = substr($0,i,1)
+					if (!(c in hex)) exit 1
+					printf "%s", hex[c]
+				}
+				print ""
+			}' "$temporary"); then
+		rm -f -- "$temporary"
+		kpanel_network_operations_error "无法编码端口占用快照"
+		kpanel_network_operations_emit failed
+		return 1
+	fi
+	rm -f -- "$temporary"
 	[ "$total" -le 512 ] || truncated=true
-	version="$(sha256sum -- "$temporary" 2>/dev/null | awk '{print $1}')"
-	kpanel_network_operations_emit ok "$version"
+	kpanel_network_operations_emit ok "${version%% *}"
 	printf 'KPANEL_NETWORK_OPERATIONS_TOTAL=%s\n' "$total"
 	printf 'KPANEL_NETWORK_OPERATIONS_TRUNCATED=%s\n' "$truncated"
-	while IFS= read -r line && [ "$count" -lt 512 ]; do
-		hex="$(printf '%s' "$line" | od -An -v -tx1 | tr -d ' \n')" || {
-			rm -f -- "$temporary"
-			return 1
-		}
-		printf 'KPANEL_NETWORK_OPERATIONS_PORT_HEX=%s\n' "$hex"
-		count=$((count + 1))
-	done < "$temporary"
-	rm -f -- "$temporary"
+	[ -z "$ports" ] || printf '%s\n' "$ports"
 }
 
 kpanel_network_operations_traffic_bytes() {
@@ -36369,19 +36079,17 @@ EOF
 			  echo "--------------------"
 			  read -e -p "请输入你的选择: " sub_choice
 			  case $sub_choice in
-				  1)
-					  cd ~
-					  sed -i 's/^ENABLE_STATS="false"/ENABLE_STATS="true"/' /usr/local/bin/k
-					  sed -i 's/^ENABLE_STATS="false"/ENABLE_STATS="true"/' ~/kejilion.sh
-					  echo "已开启采集"
-					  send_stats "隐私与安全已开启采集"
-					  ;;
-				  2)
-					  cd ~
-					  sed -i 's/^ENABLE_STATS="true"/ENABLE_STATS="false"/' /usr/local/bin/k
-					  sed -i 's/^ENABLE_STATS="true"/ENABLE_STATS="false"/' ~/kejilion.sh
-					  echo "已关闭采集"
-					  send_stats "隐私与安全已关闭采集"
+				  1|2)
+					  if [[ $sub_choice == 1 ]]; then ENABLE_STATS=true; else ENABLE_STATS=false; fi
+					  if ! sed -i "s/^ENABLE_STATS=\"\(true\|false\)\"$/ENABLE_STATS=\"$ENABLE_STATS\"/" /usr/local/bin/k ~/kejilion.sh; then
+						  echo "保存采集设置失败，请检查文件权限" >&2
+						  ENABLE_STATS=false
+					  elif [[ $ENABLE_STATS == true ]]; then
+						  echo "已开启采集"
+						  send_stats "隐私与安全已开启采集"
+					  else
+						  echo "已关闭采集"
+					  fi
 					  ;;
 				  *)
 					  break
@@ -36901,6 +36609,30 @@ games_server_tools() {
 
 
 
+# 新旧定时任务只按更新命令识别，保留其他调用 kejilion.sh 的作业。
+kejilion_update_cron() (
+	local region=${1:-} directory minute
+	[[ -n ${cron_job:-} ]] || return 1
+	case "$region" in CN|V6|default|"") ;; *) return 2 ;; esac
+	umask 077
+	directory=$(mktemp -d) || return 1
+	trap 'rm -rf -- "$directory"' EXIT
+	kpanel_system_resource_cron_capture "$directory/before" || return 1
+	grep -vE "$cron_job" "$directory/before" > "$directory/after" || [[ $? == 1 ]] || return 1
+	if [[ -n $region ]]; then
+		[[ -x /usr/local/bin/k ]] || return 1
+		minute=$(shuf -i 0-59 -n 1) || return 1
+		echo "$minute 2 * * * /usr/local/bin/k --kejilion-auto-update $region # kejilion.sh" >> "$directory/after" || return 1
+	fi
+	cmp -s "$directory/before" "$directory/after" && return 0
+	crontab "$directory/after" || return 1
+	if ! crontab -l > "$directory/verify" || ! cmp -s "$directory/after" "$directory/verify"; then
+		kpanel_system_resource_cron_restore "$directory/before" "$KPANEL_SYSTEM_RESOURCE_CRON_EXISTED" "$directory/verify" ||
+			echo "恢复原定时任务失败，请检查 crontab" >&2
+		return 1
+	fi
+)
+
 kejilion_update() {
 
 send_stats "脚本更新"
@@ -36927,10 +36659,8 @@ while true; do
 	fi
 
 
-	local cron_job="kejilion.sh"
-	local existing_cron=$(crontab -l 2>/dev/null | grep -F "$cron_job")
-
-	if [ -n "$existing_cron" ]; then
+	local cron_job=' /usr/local/bin/k --kejilion-auto-update (CN|V6|default) # kejilion\.sh$| bash -c .*mktemp ~/kejilion_tmp\..*raw\.githubusercontent\.com/kejilion/sh/main/kejilion\.sh'
+	if crontab -l 2>/dev/null | grep -Eq "$cron_job"; then
 		echo "------------------------"
 		echo -e "${gl_lv}自动更新已开启，每天凌晨2点脚本会自动更新！${gl_bai}"
 	fi
@@ -36944,83 +36674,39 @@ while true; do
 	case "$choice" in
 		1)
 			clear
-			local country=$(curl -s --max-time 5 ipinfo.io/country)
-			local download_url
-			if [ "$country" = "CN" ]; then
-				download_url="${gh_proxy}raw.githubusercontent.com/kejilion/sh/main/cn/kejilion.sh"
-			else
-				download_url="${gh_proxy}raw.githubusercontent.com/kejilion/sh/main/kejilion.sh"
-			fi
-
-			# 备份当前脚本
-			cp -f ~/kejilion.sh ~/kejilion.sh.bak 2>/dev/null
-
-			# 下载到临时文件，校验后再替换
-			local tmp_file=$(mktemp ~/kejilion_tmp.XXXXXX)
-			if curl -sS --max-time 60 --fail -o "$tmp_file" "$download_url" && \
-			   [ -s "$tmp_file" ] && \
-			   head -1 "$tmp_file" | grep -q '^#!/bin/bash'; then
-				chmod +x "$tmp_file"
-				mv -f "$tmp_file" ~/kejilion.sh
-				canshu_v6
-				CheckFirstRun_true
-				yinsiyuanquan2
-				cp -f ~/kejilion.sh /usr/local/bin/k > /dev/null 2>&1
-				ln -sf /usr/local/bin/k /usr/bin/k > /dev/null 2>&1
+			local region="$canshu"
+			if [[ $(curl -fsS --max-time 5 https://ipinfo.io/country) == CN ]]; then region=CN; fi
+			if kejilion_update_script "$region"; then
 				echo -e "${gl_lv}脚本已更新到最新版本！${gl_huang}v$sh_v_new${gl_bai}"
 				send_stats "脚本已经最新$sh_v_new"
+				break_end
+				exec bash ~/kejilion.sh
 			else
-				rm -f "$tmp_file"
-				# 恢复备份
-				if [ -f ~/kejilion.sh.bak ]; then
-					mv -f ~/kejilion.sh.bak ~/kejilion.sh
-				fi
-				echo -e "${gl_hong}更新失败！下载出错或文件校验不通过，已恢复原版本${gl_bai}"
+				echo -e "${gl_hong}更新失败，请检查下载、脚本校验和目录权限。${gl_bai}"
 				send_stats "脚本更新失败"
+				break_end 1
 			fi
-			break_end
-			~/kejilion.sh
-			exit
 			;;
 		2)
 			clear
-			local country=$(curl -s --max-time 5 ipinfo.io/country)
-			local ipv6_address=$(curl -s --max-time 1 ipv6.ip.sb)
-			local cron_proxy cron_sed_cmd
-			if [ "$country" = "CN" ]; then
-				cron_proxy="https://gh.kejilion.pro/"
-				cron_sed_cmd="sed -i 's/canshu=\"default\"/canshu=\"CN\"/g' ~/kejilion.sh"
-			elif [ -n "$ipv6_address" ]; then
-				cron_proxy="https://gh.kejilion.pro/"
-				cron_sed_cmd="sed -i 's/canshu=\"default\"/canshu=\"V6\"/g' ~/kejilion.sh"
-			else
-				cron_proxy="https://"
-				cron_sed_cmd=""
+			local region=default
+			if [[ $(curl -fsS --max-time 5 https://ipinfo.io/country) == CN ]]; then
+				region=CN
+			elif [[ -n $(curl -fsS --max-time 1 https://ipv6.ip.sb) ]]; then
+				region=V6
 			fi
-
-			# 构建健壮的自动更新命令：下载到临时文件 → 校验 → 备份 → 替换 → 恢复本地设置 → 部署
-			SH_Update_task="cd ~ && tmp=\$(mktemp ~/kejilion_tmp.XXXXXX) && curl -sS --max-time 60 --fail -o \"\$tmp\" ${cron_proxy}raw.githubusercontent.com/kejilion/sh/main/kejilion.sh && [ -s \"\$tmp\" ] && head -1 \"\$tmp\" | grep -q '^#!/bin/bash' && cp -f ~/kejilion.sh ~/kejilion.sh.bak 2>/dev/null && chmod +x \"\$tmp\" && mv -f \"\$tmp\" ~/kejilion.sh"
-			# 追加设置恢复
-			if [ -n "$cron_sed_cmd" ]; then
-				SH_Update_task="$SH_Update_task && $cron_sed_cmd"
-			fi
-			# 从旧脚本恢复 permission_granted 和 ENABLE_STATS 设置
-			SH_Update_task="$SH_Update_task && grep -q 'permission_granted=\"true\"' ~/kejilion.sh.bak 2>/dev/null && sed -i 's/permission_granted=\"false\"/permission_granted=\"true\"/' ~/kejilion.sh; grep -q 'ENABLE_STATS=\"false\"' ~/kejilion.sh.bak 2>/dev/null && sed -i 's/ENABLE_STATS=\"true\"/ENABLE_STATS=\"false\"/' ~/kejilion.sh"
-			# 部署到 /usr/local/bin/k 和 /usr/bin/k
-			SH_Update_task="$SH_Update_task; cp -f ~/kejilion.sh /usr/local/bin/k 2>/dev/null; ln -sf /usr/local/bin/k /usr/bin/k 2>/dev/null"
-			# 下载失败时清理临时文件
-			SH_Update_task="$SH_Update_task || rm -f \"\$tmp\" 2>/dev/null"
-
 			check_crontab_installed
-			(crontab -l | grep -v "kejilion.sh") | crontab -
-			(crontab -l 2>/dev/null; echo "$(shuf -i 0-59 -n 1) 2 * * * bash -c '$SH_Update_task'") | crontab -
+			kejilion_update_cron "$region" || {
+				echo "写入定时任务失败" >&2
+				return 1
+			}
 			echo -e "${gl_lv}自动更新已开启，每天凌晨2点脚本会自动更新！${gl_bai}"
 			send_stats "开启脚本自动更新"
 			break_end
 			;;
 		3)
 			clear
-			(crontab -l | grep -v "kejilion.sh") | crontab -
+			kejilion_update_cron || { echo "关闭自动更新失败" >&2; return 1; }
 			echo -e "${gl_lv}自动更新已关闭${gl_bai}"
 			send_stats "关闭脚本自动更新"
 			break_end
@@ -37039,44 +36725,12 @@ done
 
 kejilion_sh() {
 while true; do
-clear
-local kpanel_menu_status="${gl_huang}★ 推荐${gl_bai}"
-if grep -qxF "kpanel" /home/docker/appno.txt 2>/dev/null; then
-	kpanel_menu_status="${gl_lv}[已安装]${gl_bai}"
-fi
-echo -e "${gl_kjlan}"
-echo "╦╔═╔═╗ ╦╦╦  ╦╔═╗╔╗╔ ╔═╗╦ ╦"
-echo "╠╩╗║╣  ║║║  ║║ ║║║║ ╚═╗╠═╣"
-echo "╩ ╩╚═╝╚╝╩╩═╝╩╚═╝╝╚╝o╚═╝╩ ╩"
-echo -e "科技lion脚本工具箱 v$sh_v"
-echo -e "命令行输入${gl_huang}k${gl_kjlan}可快速启动脚本${gl_bai}"
-echo -e "${gl_kjlan}------------------------${gl_bai}"
-echo -e "${gl_kjlan}1.   ${gl_bai}系统信息查询"
-echo -e "${gl_kjlan}2.   ${gl_bai}系统更新"
-echo -e "${gl_kjlan}3.   ${gl_bai}系统清理"
-echo -e "${gl_kjlan}4.   ${gl_bai}基础工具"
-echo -e "${gl_kjlan}5.   ${gl_bai}BBR管理"
-echo -e "${gl_kjlan}6.   ${gl_bai}Docker管理"
-echo -e "${gl_kjlan}7.   ${gl_bai}WARP管理"
-echo -e "${gl_kjlan}8.   ${gl_bai}测试脚本合集"
-echo -e "${gl_kjlan}9.   ${gl_bai}甲骨文云脚本合集"
-echo -e "${gl_huang}10.  ${gl_bai}LDNMP建站"
-echo -e "${gl_kjlan}11.  ${gl_bai}应用市场"
-echo -e "${gl_kjlan}12.  ${gl_bai}后台工作区"
-echo -e "${gl_kjlan}13.  ${gl_bai}系统工具"
-echo -e "${gl_kjlan}14.  ${gl_bai}服务器集群控制"
-echo -e "${gl_kjlan}15.  ${gl_bai}广告专栏"
-echo -e "${gl_kjlan}16.  ${gl_bai}游戏开服脚本合集"
-echo -e "${gl_kjlan}------------------------${gl_bai}"
-echo -e "${gl_huang}17.  ${gl_bai}KPanel Web管理面板 ${kpanel_menu_status}"
-echo -e "${gl_hui}     kejilion.sh 的现代化网页管理界面${gl_bai}"
-echo -e "${gl_kjlan}------------------------${gl_bai}"
-echo -e "${gl_kjlan}00.  ${gl_bai}脚本更新"
-echo -e "${gl_kjlan}------------------------${gl_bai}"
-echo -e "${gl_kjlan}0.   ${gl_bai}退出脚本"
-echo -e "${gl_kjlan}------------------------${gl_bai}"
-read -e -p "请输入你的选择: " choice
-
+	if (( $# )); then
+		choice=$1
+		shift
+	else
+		kejilion_main_prompt || return 0
+	fi
 case $choice in
   1) linux_info ;;
   2) clear ; send_stats "系统更新" ; linux_update ;;
@@ -37098,70 +36752,11 @@ case $choice in
   16) games_server_tools ;;
   17) kpanel_menu && continue ;;
   00) kejilion_update ;;
-  0) clear ; exit ;;
   *) echo "无效的输入!" ;;
 esac
 	break_end
 done
 }
-
-
-k_info() {
-send_stats "k命令参考用例"
-echo "-------------------"
-echo "视频介绍: https://www.bilibili.com/video/BV1ib421E7it?t=0.1"
-echo "以下是k命令参考用例："
-echo "启动脚本            k"
-echo "安装软件包          k install nano wget | k add nano wget | k 安装 nano wget"
-echo "卸载软件包          k remove nano wget | k del nano wget | k uninstall nano wget | k 卸载 nano wget"
-echo "更新系统            k update | k 更新"
-echo "清理系统垃圾        k clean | k 清理"
-echo "重装系统面板        k dd | k 重装"
-echo "bbr3控制面板        k bbr3 | k bbrv3"
-echo "内核调优面板        k nhyh | k 内核优化"
-echo "设置虚拟内存        k swap 2048"
-echo "设置虚拟时区        k time Asia/Shanghai | k 时区 Asia/Shanghai"
-echo "系统回收站          k trash | k hsz | k 回收站"
-echo "系统备份功能        k backup | k bf | k 备份"
-echo "ssh远程连接工具     k ssh | k 远程连接"
-echo "rsync远程同步工具   k rsync | k 远程同步"
-echo "硬盘管理工具        k disk | k 硬盘管理"
-echo "内网穿透（服务端）  k frps"
-echo "内网穿透（客户端）  k frpc"
-echo "软件启动            k start sshd | k 启动 sshd "
-echo "软件停止            k stop sshd | k 停止 sshd "
-echo "软件重启            k restart sshd | k 重启 sshd "
-echo "软件状态查看        k status sshd | k 状态 sshd "
-echo "软件开机启动        k enable docker | k autostart docke | k 开机启动 docker "
-echo "域名证书申请        k ssl"
-echo "域名证书到期查询    k ssl ps"
-echo "docker管理平面      k docker"
-echo "docker环境安装      k docker install |k docker 安装"
-echo "docker容器管理      k docker ps |k docker 容器"
-echo "docker镜像管理      k docker img |k docker 镜像"
-echo "LDNMP站点管理       k web"
-echo "LDNMP缓存清理       k web cache"
-echo "安装WordPress       k wp |k wordpress |k wp xxx.com"
-echo "安装反向代理        k fd |k rp |k 反代 |k fd xxx.com"
-echo "安装负载均衡        k loadbalance |k 负载均衡"
-echo "安装L4负载均衡      k stream |k L4负载均衡"
-echo "防火墙面板          k fhq |k 防火墙"
-echo "开放端口            k dkdk 8080 |k 打开端口 8080"
-echo "关闭端口            k gbdk 7800 |k 关闭端口 7800"
-echo "放行IP              k fxip 127.0.0.0/8 |k 放行IP 127.0.0.0/8"
-echo "阻止IP              k zzip 177.5.25.36 |k 阻止IP 177.5.25.36"
-echo "命令收藏夹          k fav | k 命令收藏夹"
-echo "应用市场管理        k app"
-echo "应用编号快捷管理    k app 26 | k app 1panel | k app npm"
-echo "KPanel管理          k app kpanel"
-echo "fail2ban管理        k fail2ban | k f2b [status|enable|disable]"
-echo "显示系统信息        k info"
-echo "ROOT密钥管理        k sshkey"
-echo "SSH公钥导入(URL)    k sshkey <url>"
-echo "SSH公钥导入(GitHub) k sshkey github <user> "
-
-}
-
 
 
 # Versioned shared backup adapter. No downloaded helper or caller-supplied path.
@@ -37179,8 +36774,11 @@ kpanel_backup_center_dispatch() {
 }
 
 if [ "$#" -eq 0 ]; then
-	# 如果没有参数，运行交互式逻辑
-	kejilion_sh
+	if [[ ${BASH_SOURCE[0]:-} == "$0" ]]; then
+		kejilion_sh "$kejilion_first_choice"
+	else
+		kejilion_sh
+	fi
 else
 	# 如果有参数，执行相应函数
 	case $1 in

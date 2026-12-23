@@ -81,4 +81,30 @@ if resolve_app_config local:../apps/shadow >/dev/null 2>&1; then
 	exit 1
 fi
 
+ln -s "$HOME/apps-local/r.conf" "$HOME/apps/linked-official.conf"
+for name in ../apps-local/r linked-official; do
+	if resolve_app_config "$name" >/dev/null 2>&1; then
+		echo "accepted an unsafe official config: $name" >&2
+		exit 1
+	fi
+done
+
+# Exercise a menu redraw without loading the host marker or executing catalog code.
+sed -n '/^linux_panel() {$/,/^kpanel_menu() {$/ { /^kpanel_menu() {$/d; p; }' "$script_path" |
+	sed "s|/home/docker/appno.txt|$test_root/appno.txt|g" > "$test_root/panel.sh"
+source "$test_root/panel.sh"
+clear() { :; }
+refresh_apps_catalog() { :; }
+gl_lv=green gl_kjlan= gl_huang=
+printf 'local app_text="x=y"\nexit 42\n' > "$HOME/apps/AI-1.conf"
+printf 'app_text="literal"' > "$HOME/apps-local/my.app.conf"
+printf '1\nmyXapp\nr\nAI-1' > "$test_root/appno.txt"
+KJ_APP_NONINTERACTIVE=1 KJ_APP_CONCURRENCY=0 linux_panel <<< local:r > "$test_root/menu"
+grep -F '1.   green宝塔' "$test_root/menu" >/dev/null
+grep -Fx 'AI-1 - greenx=y [已安装]' "$test_root/menu" >/dev/null
+grep -Fx 'my.app - literal' "$test_root/menu" >/dev/null
+grep -Fx 'r - greenrestore-like [已安装]' "$test_root/menu" >/dev/null
+grep -Fx 'shadow - 与官方应用同名，已忽略' "$test_root/menu" >/dev/null
+! grep -F 'linked-official' "$test_root/menu" >/dev/null || exit 1
+
 echo "app_local_config_smoke=pass"

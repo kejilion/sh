@@ -15,7 +15,8 @@ extract_fn() {
 }
 
 for script_path in "${project_root}/kejilion.sh" "${project_root}/cn/kejilion.sh"; do
-	menu_body="$(extract_fn "${script_path}" kejilion_sh)"
+	menu_body="$(extract_fn "${script_path}" kejilion_main_prompt)
+$(extract_fn "${script_path}" kejilion_sh)"
 	kpanel_menu_body="$(extract_fn "${script_path}" kpanel_menu)"
 	[ -n "${kpanel_menu_body}" ]
 

@@ -207,6 +207,9 @@ cmp "$cron_state" "$fixture/cron-expected"
   sh_v=test
   kpanel_ldnmp_event() { :; }
   shared_waf_remove_rotation() { :; }
+  nginx_config_update() {
+    [ "$*" = "check-restore-mounts $backup_home/web $backup_home/web all nginx" ]
+  }
   docker() {
     printf '%s\n' "$*" >> "$fixture/backup-docker"
     case "$*" in

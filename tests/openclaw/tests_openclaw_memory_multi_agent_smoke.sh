@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/kejilion.sh"
-WORKDIR="${TMPDIR:-/tmp}/openclaw-memory-multi-agent-test-$$"
+WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin" "$WORKDIR/home/.openclaw/workspace/memory"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}
 trap '[ "$KEEP_WORKDIR" = "true" ] || rm -rf "$WORKDIR"' EXIT
@@ -43,6 +43,10 @@ if [[ "$cmd" == "config get"* ]]; then
   exit 0
 fi
 if [[ "$cmd" == "config set"* || "$cmd" == "config unset"* ]]; then
+  exit 0
+fi
+if [[ "$cmd" == "memory status --json" ]]; then
+  echo '[{"agentId":"main","status":{"backend":"qmd"}},{"agentId":"work","status":{"backend":"qmd"}}]'
   exit 0
 fi
 if [[ "$1" == "memory" && "$2" == "status" ]]; then

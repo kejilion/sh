@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/kejilion.sh"
-WORKDIR="${TMPDIR:-/tmp}/openclaw-api-protocol-test-$$"
+WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin" "$WORKDIR/home/.openclaw"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}
 trap '[ "$KEEP_WORKDIR" = "true" ] || rm -rf "$WORKDIR"' EXIT
@@ -19,8 +19,10 @@ install() { return 0; }
 EOF_INNER
 
 awk 'BEGIN{p=0}
- /add-all-models-from-provider\(\) \{/{p=1}
+ /build-openclaw-provider-models-json\(\) \{/{p=1}
  /openclaw_api_manage_list\(\) \{/{p=0}
+ /openclaw_get_config_file\(\) \{/{p=1}
+ /openclaw_get_agents_dir\(\) \{/{p=0}
  p{print}
 ' "$SCRIPT" >> "$WORKDIR/harness.sh"
 
@@ -70,10 +72,13 @@ source "$WORKDIR/harness.sh"
 
 # 添加 provider，不应依赖协议探测；若脚本内部仍调用已删除函数会报错
 add-all-models-from-provider "demo" "https://api.example.com/v1" "sk-test"
+jq -e '.models.providers.demo | .api == "openai-completions" and (.models | length == 2)' "$HOME/.openclaw/openclaw.json" >/dev/null
 
 echo "SMOKE_OK: no protocol probing required during add"
 
 # 协议修复函数现在不再修改配置，只输出提示
-openclaw_detect_api_protocol_by_provider "$HOME/.openclaw/openclaw.json" "demo" >/dev/null 2>&1 || true
+cp "$HOME/.openclaw/openclaw.json" "$WORKDIR/before"
+openclaw_detect_api_protocol_by_provider "$HOME/.openclaw/openclaw.json" "demo" >/dev/null
+cmp "$WORKDIR/before" "$HOME/.openclaw/openclaw.json"
 
 echo "SMOKE_OK: protocol switch is available"

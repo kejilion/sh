@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/kejilion.sh"
-WORKDIR="${TMPDIR:-/tmp}/openclaw-memory-menu-test-$$"
+WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin" "$WORKDIR/home/.openclaw/workspace/memory"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}
 trap '[ "$KEEP_WORKDIR" = "true" ] || rm -rf "$WORKDIR"' EXIT
@@ -16,8 +16,7 @@ break_end() { return 0; }
 send_stats() { return 0; }
 EOF_INNER
 
-awk 'BEGIN{p=0} /openclaw_memory_config_file\(\) \{/{p=1} /openclaw_memory_menu\(\) \{/{p=0} p{print}' "$SCRIPT" >> "$WORKDIR/harness.sh"
-awk 'BEGIN{p=0} /openclaw_memory_menu\(\) \{/{p=1} /openclaw_backup_restore_menu\(\) \{/{p=0} p{print}' "$SCRIPT" >> "$WORKDIR/harness.sh"
+awk '/openclaw_memory_config_file\(\) \{/{p=1} /openclaw_permission_config_file\(\) \{/{p=0} p{print}' "$SCRIPT" >> "$WORKDIR/harness.sh"
 chmod +x "$WORKDIR/harness.sh"
 
 # stub: openclaw
@@ -57,6 +56,14 @@ if [[ "$cmd" == "config set"* ]]; then
   if [[ "$key" == "agents.defaults.memorySearch.provider" ]]; then
     echo "$val" > "${HOME}/.openclaw/provider"
   fi
+  exit 0
+fi
+if [[ "$cmd" == "agents list --json" ]]; then
+  echo '[{"id":"main"}]'
+  exit 0
+fi
+if [[ "$cmd" == "memory status --json" ]]; then
+  echo '[{"agentId":"main","status":{"backend":"qmd","files":14}}]'
   exit 0
 fi
 if [[ "$1" == "memory" && "$2" == "status" ]]; then

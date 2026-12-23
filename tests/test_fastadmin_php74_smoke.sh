@@ -4,7 +4,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/web/html" "$fixture/web/conf.d"
-sed -n '/^ldnmp_fastadmin() (/,/^)/p' "$root/kejilion.sh" |
+sed -n -e '/^ldnmp_fastadmin() (/,/^)/p' \
+  -e '/^kpanel_web_prepare_config() {/,/^}/p' \
+  -e '/^kpanel_web_reload_site() {/,/^}/p' "$root/kejilion.sh" |
   sed "s|/home/web|$fixture/web|g" > "$fixture/functions"
 source "$fixture/functions"
 gh_proxy=""

@@ -92,6 +92,23 @@ grep -Fqx 'KPANEL_NETWORK_OPERATIONS_TRUNCATED=true' <<< "${port_output}" || fai
 first_hex="$(sed -n '0,/^KPANEL_NETWORK_OPERATIONS_PORT_HEX=/{s/^KPANEL_NETWORK_OPERATIONS_PORT_HEX=//p}' <<< "${port_output}")"
 [ "$(printf '%s' "${first_hex}" | xxd -r -p)" = 'tcp LISTEN 0 4096 127.0.0.1:8001 0.0.0.0:* users:(("demo",pid=1,fd=3))' ] ||
 	fail "port line encoding changed content"
+grep -Fqx "KPANEL_NETWORK_OPERATIONS_VERSION=$(sha256sum < "$mock_ss" | cut -d' ' -f1)" <<< "$port_output" ||
+	fail "version must cover the untruncated snapshot"
+printf 'tcp\tLISTEN 0 128 *:8080 *:* users:(("服务",pid=1,fd=9))' > "$mock_ss"
+port_output="$(kpanel_network_operations_port_usage)"
+grep -Fqx "KPANEL_NETWORK_OPERATIONS_PORT_HEX=$(od -An -tx1 -v "$mock_ss" | tr -d ' \n')" <<< "$port_output" ||
+	fail "UTF-8 or unterminated line changed"
+: > "$mock_ss"
+port_output="$(kpanel_network_operations_port_usage)"
+grep -Fqx 'KPANEL_NETWORK_OPERATIONS_TOTAL=0' <<< "$port_output" || fail "empty result"
+printf '%4096s中\n' '' > "$mock_ss"
+if port_output="$(kpanel_network_operations_port_usage 2>/dev/null)"; then fail "accepted oversized line"; fi
+grep -Fqx 'KPANEL_NETWORK_OPERATIONS_STATUS=failed' <<< "$port_output" || fail "invalid line receipt"
+printf 'tcp LISTEN\n' > "$mock_ss"
+sha256sum() { return 1; }
+if port_output="$(kpanel_network_operations_port_usage 2>/dev/null)"; then fail "accepted invalid hash"; fi
+unset -f sha256sum
+grep -Fqx 'KPANEL_NETWORK_OPERATIONS_STATUS=failed' <<< "$port_output" || fail "missing hash failure"
 
 cat > "${net_dev}" <<'NET'
 Inter-|   Receive                                                |  Transmit

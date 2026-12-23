@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$REPO_ROOT/kejilion.sh"
-WORKDIR="${TMPDIR:-/tmp}/openclaw-plugin-skill-menu-test-$$"
+WORKDIR="$(mktemp -d)"
 mkdir -p "$WORKDIR/bin" "$WORKDIR/home/.openclaw/workspace/skills" "$WORKDIR/home/.openclaw"
 KEEP_WORKDIR=${KEEP_WORKDIR:-false}
 trap '[ "$KEEP_WORKDIR" = "true" ] || rm -rf "$WORKDIR"' EXIT
@@ -17,6 +17,7 @@ start_gateway() { openclaw gateway stop; openclaw gateway start; }
 EOF_INNER
 
 # 抽取插件/技能管理实现
+sed -n '/^[[:space:]]*openclaw_get_config_file() {/,/^[[:space:]]*}/p' "$SCRIPT" >> "$WORKDIR/harness.sh"
 awk 'BEGIN{p=0} /resolve_openclaw_plugin_id\(\) \{/{p=1} /openclaw_json_get_bool\(\) \{/{p=0} p{print}' "$SCRIPT" >> "$WORKDIR/harness.sh"
 chmod +x "$WORKDIR/harness.sh"
 
