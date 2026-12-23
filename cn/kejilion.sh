@@ -30295,6 +30295,27 @@ discourse,yunsou,ahhhhfs,nsgame,gying" \
 done
 }
 
+kpanel_menu() {
+	clear
+	cd ~
+	echo -e "${gl_kjlan}正在更新应用列表请稍等……${gl_bai}"
+	refresh_apps_catalog || return 1
+
+	local custom_app app_action_status=0
+	if custom_app=$(resolve_app_config "kpanel"); then
+		if [ "${KJ_APP_CONCURRENCY:-}" = "1" ]; then
+			kpanel_app_source_config "$custom_app" || app_action_status=$?
+		else
+			. "$custom_app" || app_action_status=$?
+		fi
+		cd ~ || true
+		return "$app_action_status"
+	else
+		echo -e "${gl_hong}错误: 未找到编号为 kpanel 的应用配置${gl_bai}"
+		return 1
+	fi
+}
+
 
 
 linux_work() {
@@ -37075,7 +37096,7 @@ case $choice in
   14) linux_cluster ;;
   15) kejilion_Affiliates ;;
   16) games_server_tools ;;
-  17) linux_panel kpanel ;;
+  17) kpanel_menu && continue ;;
   00) kejilion_update ;;
   0) clear ; exit ;;
   *) echo "无效的输入!" ;;
