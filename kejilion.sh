@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.27"
+sh_v="4.5.28"
 
 gl_hui='\e[37m'
 gl_hong='\033[31m'
@@ -155,6 +155,7 @@ kejilion_save_stats_setting() {
 }
 
 # BEGIN GENERATED MODULE MANIFEST
+KJ_MOD_BUNDLE_SHA256='209fe215b1b02e73e41953c57384c637a31f2e9dc5165871761f3f72ed79279a'
 kj_mod_sha256() {
 	case "$1" in
 		app_market) KJ_MOD_HASH='7b76525d39db7fab27c462726cbfa891c49529121ff424ebbb312ffa6e86a4b4' ;;
@@ -278,9 +279,68 @@ kj_locate_mod_candidate() {
 	return 1
 }
 
+kj_download_url() {
+	local url="$1" dest="$2"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsS --connect-timeout 10 --max-time 60 -o "$dest" "$url" 2>/dev/null
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -T 30 -O "$dest" "$url" 2>/dev/null
+	else
+		return 1
+	fi
+}
+
+kj_fetch_bundle() {
+	local cache_dir="" archive="" stage="" primary="${gh_proxy:-https://}" fallback="" prefix ref url mod expected short src_f dest_f all_ok
+	[[ -n ${KJ_MOD_BUNDLE_SHA256:-} ]] && command -v tar >/dev/null 2>&1 || return 1
+	kj_mod_cache_dir 2>/dev/null || return 1
+	cache_dir="$KJ_CACHE_PATH"
+	archive=$(umask 077; mktemp "$cache_dir/.bundle.XXXXXX") || return 1
+	stage=$(umask 077; mktemp -d "$cache_dir/.stage.XXXXXX") || { rm -f -- "$archive"; return 1; }
+	if [[ $primary == "https://" ]]; then
+		fallback="https://gh.kejilion.pro/"
+	else
+		fallback="https://"
+	fi
+	for prefix in "$primary" "$fallback"; do
+		for ref in main "v${sh_v}"; do
+			url="${prefix}raw.githubusercontent.com/kejilion/sh/${ref}/lib/modules.tar.gz"
+			kj_download_url "$url" "$archive" || continue
+			if kj_sha256_file "$archive" && [[ $KJ_SHA256_OUT == "$KJ_MOD_BUNDLE_SHA256" ]]; then
+				if tar -xzf "$archive" -C "$stage" 2>/dev/null; then
+					all_ok=1
+					while IFS= read -r mod; do
+						kj_mod_sha256 "$mod" || { all_ok=0; break; }
+						expected="$KJ_MOD_HASH"
+						short="${expected:0:12}"
+						src_f="$stage/${mod}.sh"
+						dest_f="$cache_dir/${mod}.${short}.sh"
+						if [[ -f $src_f && ! -L $src_f ]] && kj_sha256_file "$src_f" && [[ $KJ_SHA256_OUT == "$expected" ]] && bash -n "$src_f" 2>/dev/null; then
+							chmod 644 -- "$src_f" 2>/dev/null || chmod 600 -- "$src_f" 2>/dev/null || true
+							mv -f -- "$src_f" "$dest_f" 2>/dev/null || { all_ok=0; break; }
+						else
+							all_ok=0; break
+						fi
+					done < <(kj_mod_list)
+					if (( all_ok )); then
+						rm -rf -- "$archive" "$stage"
+						return 0
+					fi
+				fi
+			fi
+		done
+	done
+	rm -rf -- "$archive" "$stage"
+	return 1
+}
+
 kj_fetch_mod() {
 	local mod="$1" expected="$2" short="${2:0:12}" cache_dir="" tmp="" primary="${gh_proxy:-https://}" fallback="" prefix ref url dest
 	KJ_FETCHED_PATH=""
+	if kj_fetch_bundle && kj_locate_mod_candidate "$mod" "$expected" && (( ! KJ_CAND_NEEDS_STAGE )) && kj_mod_file_trusted "$KJ_CAND_PATH" "$expected"; then
+		KJ_FETCHED_PATH="$KJ_CAND_PATH"
+		return 0
+	fi
 	if kj_mod_cache_dir 2>/dev/null; then
 		cache_dir="$KJ_CACHE_PATH"
 		tmp=$(mktemp "$cache_dir/.${mod}.XXXXXX") || return 1
@@ -295,13 +355,7 @@ kj_fetch_mod() {
 	for prefix in "$primary" "$fallback"; do
 		for ref in main "v${sh_v}"; do
 			url="${prefix}raw.githubusercontent.com/kejilion/sh/${ref}/lib/${mod}.sh"
-			if command -v curl >/dev/null 2>&1; then
-				curl -fsS --connect-timeout 10 --max-time 60 -o "$tmp" "$url" 2>/dev/null || continue
-			elif command -v wget >/dev/null 2>&1; then
-				wget -q -T 30 -O "$tmp" "$url" 2>/dev/null || continue
-			else
-				break 2
-			fi
+			kj_download_url "$url" "$tmp" || continue
 			if kj_sha256_file "$tmp" && [[ $KJ_SHA256_OUT == "$expected" ]] && bash -n "$tmp" 2>/dev/null; then
 				if [[ -n $cache_dir ]]; then
 					dest="$cache_dir/${mod}.${short}.sh"
