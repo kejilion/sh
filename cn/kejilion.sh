@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.26"
+sh_v="4.5.27"
 
 gl_hui='\e[37m'
 gl_hong='\033[31m'
