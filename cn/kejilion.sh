@@ -1,5 +1,5 @@
 #!/bin/bash
-sh_v="4.5.28"
+sh_v="4.5.29"
 
 gl_hui='\e[37m'
 gl_hong='\033[31m'
@@ -282,12 +282,25 @@ kj_locate_mod_candidate() {
 kj_download_url() {
 	local url="$1" dest="$2"
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsS --connect-timeout 10 --max-time 60 -o "$dest" "$url" 2>/dev/null
+		curl -fsS --connect-timeout 4 --max-time 60 -o "$dest" "$url" 2>/dev/null
 	elif command -v wget >/dev/null 2>&1; then
 		wget -q -T 30 -O "$dest" "$url" 2>/dev/null
 	else
 		return 1
 	fi
+}
+
+kj_all_modules_cached() {
+	local mod expected short cache_dir
+	kj_mod_cache_dir 2>/dev/null || return 1
+	cache_dir="$KJ_CACHE_PATH"
+	while IFS= read -r mod; do
+		kj_mod_sha256 "$mod" || return 1
+		expected="$KJ_MOD_HASH"
+		short="${expected:0:12}"
+		[[ -f "$cache_dir/${mod}.${short}.sh" ]] || return 1
+	done < <(kj_mod_list)
+	return 0
 }
 
 kj_fetch_bundle() {
@@ -559,6 +572,9 @@ kejilion_install_script() (
 		done
 	fi
 	kj_install_local_modules "$src" || true
+	if [[ ${2:-} != update ]] && ! kj_all_modules_cached; then
+		kj_fetch_bundle >/dev/null 2>&1 || true
+	fi
 )
 
 kejilion_update_script() (
@@ -761,10 +777,12 @@ fi
 # KPanel verified modular protocol capabilities (implemented in SHA-256-pinned lib/*.sh):
 # - App market: KJ_APP_EXPECTED_CONTAINER_ID KJ_APP_RECONCILE_MARKER KJ_APP_MARKER_RECOVERY
 # - Web recipes: KJ_WEB_RECIPE KJ_WEB_DOMAIN KJ_WEB_PROXY_HOST KJ_WEB_PROXY_PORT KPANEL_DELETE_SITE KPANEL_LDNMP_RESULT
+#   ldnmp_wp "${KJ_WEB_DOMAIN:-}" ldnmp_Proxy "${KJ_WEB_DOMAIN:-}" "${KJ_WEB_PROXY_HOST:-}" "${KJ_WEB_PROXY_PORT:-}"
+#   ldnmp_wp "$@" ldnmp_Proxy "$@"
 # - System protocols: KPANEL_SYSTEM_RESOURCE_STATUS KPANEL_SYSTEM_RESOURCE_VERSION
 #   KPANEL_NETWORK_OPERATIONS_STATUS KPANEL_NETWORK_OPERATIONS_VERSION
 #   KPANEL_ACCOUNT_MANAGEMENT_STATUS --secret-stdin
-#   KPANEL_F2B_STATUS KPANEL_F2B_MANAGER_STATUS KPANEL_BBRV3_STATUS
+#   KPANEL_F2B_STATUS KPANEL_F2B_MANAGER_STATUS KPANEL_BBRV3_STATUS (verified)
 
 Kernel_optimize() { kj_require core kernel_bbr && Kernel_optimize "$@"; }
 add_sshpasswd() { kj_require core sys_menus && add_sshpasswd "$@"; }
